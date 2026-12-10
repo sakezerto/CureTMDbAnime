@@ -137,13 +137,13 @@ func TestEmbyRealTimeAutoBypassAndAutoRestore(t *testing.T) {
 	seedTestLogicSeries(showID)
 	wMappingFirst := httptest.NewRecorder()
 	router.ServeHTTP(wMappingFirst, httptest.NewRequest(http.MethodGet, "/cache/mapping/209867", nil))
-	if wMappingFirst.Code != http.StatusOK || strings.TrimSpace(wMappingFirst.Body.String()) != "{}" || wMappingFirst.Header().Get(HeaderCureTMDbBypass) != "true" {
-		t.Fatalf("first /cache/mapping/209867 should return empty with bypass header via Emby sync: code=%d headers=%v body=%s", wMappingFirst.Code, wMappingFirst.Header(), wMappingFirst.Body.String())
+	if wMappingFirst.Code != http.StatusOK || strings.TrimSpace(wMappingFirst.Body.String()) != "{}" || wMappingFirst.Header().Get(HeaderCureTMDbBypass) != "true" || wMappingFirst.Header().Get(HeaderCureTMDbEpisodeGroup) != "5eb730dfca7ec6001f7beb51" {
+		t.Fatalf("first /cache/mapping/209867 should return empty with bypass & episode-group headers via Emby sync: code=%d headers=%v body=%s", wMappingFirst.Code, wMappingFirst.Header(), wMappingFirst.Body.String())
 	}
 	wFirst := httptest.NewRecorder()
 	router.ServeHTTP(wFirst, httptest.NewRequest(http.MethodGet, "/3/tv/209867?api_key=k", nil))
-	if wFirst.Code != http.StatusOK || wFirst.Header().Get("X-Raw-TMDB") != "1" || wFirst.Header().Get(HeaderCureTMDbBypass) != "true" {
-		t.Fatalf("first /3/tv/209867 should immediately bypass via Emby: code=%d headers=%v body=%s", wFirst.Code, wFirst.Header(), wFirst.Body.String())
+	if wFirst.Code != http.StatusOK || wFirst.Header().Get("X-Raw-TMDB") != "1" || wFirst.Header().Get(HeaderCureTMDbBypass) != "true" || wFirst.Header().Get(HeaderCureTMDbEpisodeGroup) != "5eb730dfca7ec6001f7beb51" {
+		t.Fatalf("first /3/tv/209867 should immediately bypass via Emby with episode-group header: code=%d headers=%v body=%s", wFirst.Code, wFirst.Header(), wFirst.Body.String())
 	}
 	rec, ok := bypass.Get(showID)
 	if !ok || rec.ShowName != "葬送的芙莉莲" || rec.EpisodeGroupID != "5eb730dfca7ec6001f7beb51" || rec.Source != bypass.SourceEmby {
@@ -161,8 +161,8 @@ func TestEmbyRealTimeAutoBypassAndAutoRestore(t *testing.T) {
 	}
 	wManual := httptest.NewRecorder()
 	router.ServeHTTP(wManual, httptest.NewRequest(http.MethodGet, "/3/tv/777?api_key=k", nil))
-	if wManual.Code != http.StatusOK || wManual.Header().Get("X-Raw-TMDB") != "1" || wManual.Header().Get(HeaderCureTMDbBypass) != "true" || !bypass.IsBypassed(manualShowID) {
-		t.Fatalf("manual bypass should not be removed by Emby lookup: code=%d headers=%v", wManual.Code, wManual.Header())
+	if wManual.Code != http.StatusOK || wManual.Header().Get("X-Raw-TMDB") != "1" || wManual.Header().Get(HeaderCureTMDbBypass) != "true" || wManual.Header().Get(HeaderCureTMDbEpisodeGroup) != "" || !bypass.IsBypassed(manualShowID) {
+		t.Fatalf("manual bypass without group id should not emit episode-group header: code=%d headers=%v", wManual.Code, wManual.Header())
 	}
 
 	// 3. 在 Emby 中清空 209867 的剧集组后，再次请求 /3/tv/209867 和 /cache/mapping/209867 应自动移除跳过并恢复 CureTMDb！
@@ -175,13 +175,13 @@ func TestEmbyRealTimeAutoBypassAndAutoRestore(t *testing.T) {
 	wRestored := httptest.NewRecorder()
 	router.ServeHTTP(wRestored, httptest.NewRequest(http.MethodGet, "/3/tv/209867?api_key=k", nil))
 	var restoredShow map[string]any
-	if err := json.Unmarshal(wRestored.Body.Bytes(), &restoredShow); err != nil || int(restoredShow["number_of_seasons"].(float64)) != 2 || wRestored.Header().Get(HeaderCureTMDbBypass) != "" {
-		t.Fatalf("clearing episode group in Emby should auto-restore CureTMDb without bypass header: code=%d headers=%v body=%s", wRestored.Code, wRestored.Header(), wRestored.Body.String())
+	if err := json.Unmarshal(wRestored.Body.Bytes(), &restoredShow); err != nil || int(restoredShow["number_of_seasons"].(float64)) != 2 || wRestored.Header().Get(HeaderCureTMDbBypass) != "" || wRestored.Header().Get(HeaderCureTMDbEpisodeGroup) != "" {
+		t.Fatalf("clearing episode group in Emby should auto-restore CureTMDb without bypass/group headers: code=%d headers=%v body=%s", wRestored.Code, wRestored.Header(), wRestored.Body.String())
 	}
 	wMappingRestored := httptest.NewRecorder()
 	router.ServeHTTP(wMappingRestored, httptest.NewRequest(http.MethodGet, "/cache/mapping/209867", nil))
-	if wMappingRestored.Code != http.StatusOK || strings.TrimSpace(wMappingRestored.Body.String()) == "{}" || wMappingRestored.Header().Get(HeaderCureTMDbBypass) != "" {
-		t.Fatalf("clearing episode group in Emby should restore /cache/mapping/209867 without bypass header: code=%d headers=%v body=%s", wMappingRestored.Code, wMappingRestored.Header(), wMappingRestored.Body.String())
+	if wMappingRestored.Code != http.StatusOK || strings.TrimSpace(wMappingRestored.Body.String()) == "{}" || wMappingRestored.Header().Get(HeaderCureTMDbBypass) != "" || wMappingRestored.Header().Get(HeaderCureTMDbEpisodeGroup) != "" {
+		t.Fatalf("clearing episode group in Emby should restore /cache/mapping/209867 without bypass/group headers: code=%d headers=%v body=%s", wMappingRestored.Code, wMappingRestored.Header(), wMappingRestored.Body.String())
 	}
 	if bypass.IsBypassed(showID) {
 		t.Fatal("showID should have been auto-removed from bypass store")

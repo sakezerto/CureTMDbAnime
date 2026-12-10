@@ -30,6 +30,7 @@ import (
 const (
 	episodeGroupPathPrefix      = "/3/tv/episode_group/"
 	HeaderCureTMDbBypass        = "X-CureTMDb-Bypass"
+	HeaderCureTMDbEpisodeGroup  = "X-CureTMDb-Episode-Group"
 	HeaderCureTMDbMappingSource = "X-CureTMDb-Mapping-Source"
 	showNameCacheMaxEntries     = 2048
 )
@@ -264,6 +265,15 @@ func isLikelyMoviePilotYearProbe(r *http.Request, groupType int) bool {
 
 func shouldBypassCureTMDb(tmdbID int) bool {
 	return config.AppSettings.EpisodeGroupBypass && bypass.IsBypassed(tmdbID)
+}
+
+func setBypassResponseHeaders(c *gin.Context, tmdbID int) {
+	c.Header(HeaderCureTMDbBypass, "true")
+	if rec, ok := bypass.Get(tmdbID); ok {
+		if gid := strings.TrimSpace(rec.EpisodeGroupID); gid != "" {
+			c.Header(HeaderCureTMDbEpisodeGroup, gid)
+		}
+	}
 }
 
 // resolveBypassForRequest 结合可选的 Emby 实时状态与本地持久化记录判断是否跳过 CureTMDb。
