@@ -110,6 +110,7 @@ Bangumi 的续集关系、条目详情或必要集序查询失败时，整份参
 | `REFERENCE_PRIORITY` | `--reference-priority` | `tvdb,bangumi` | 分季参照源优先级，逗号分隔 |
 | `TVDB_API_KEY` | `--tvdb-api-key` | 官方产物内置；源码构建为空 | TVDB API 密钥，可覆盖构建时内置密钥 |
 | `TVDB_API_URL` | `--tvdb-api-url` | `https://api4.thetvdb.com/v4` | TVDB API 上游地址 |
+| `EPISODE_GROUP_BYPASS` | `--episode-group-bypass` | `true` | 拦截 `GET /3/tv/episode_group/{group_id}` 并持久化记录对应剧集，后续跳过 CureTMDb 分季修正 |
 
 示例：
 
@@ -178,9 +179,10 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
 
 服务启动后，主要拦截并处理以下路径的请求：
 
-- `GET /3/tv/{tmdb_id}`: 获取剧集详情（可能返回修正后的数据）。
-- `GET /3/tv/{tmdb_id}/season/{season_number}`: 获取季度详情（支持虚拟季度）。
-- `GET /3/tv/{tmdb_id}/season/{season_number}/episode/{episode_number}`: 获取单集详情。
+- `GET /3/tv/{tmdb_id}`: 获取剧集详情（可能返回修正后的数据；若已命中剧集组跳过记录则直通上游）。
+- `GET /3/tv/{tmdb_id}/season/{season_number}`: 获取季度详情（支持虚拟季度；若已命中剧集组跳过记录则直通上游）。
+- `GET /3/tv/{tmdb_id}/season/{season_number}/episode/{episode_number}`: 获取单集详情（若已命中剧集组跳过记录则直通上游）。
+- `GET /3/tv/episode_group/{group_id}`: 原样透传 TMDB 剧集组响应，同时自动提取 `show_id` 并持久化记录到 `DATA_DIR/episode_group_bypass.json`；后续该剧集的 `/3/tv/*` 刮削请求将跳过 CureTMDb 分季重写并直通官方 TMDB。
 
 其他未注册的普通 API 请求直接代理到 TMDB 上游。`/management` 路径仅在本地处理，不会将管理令牌转发给上游。
 
@@ -188,10 +190,14 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
 
 | 接口 | 说明 |
 |------|------|
-| `GET /management/health` | 公开健康检查，返回版本、运行时长、鉴权要求和日志存储状态，不检测上游 |
+| `GET /management/health` | 公开健康检查，返回版本、运行时长、鉴权要求、日志存储和剧集组跳过状态，不检测上游 |
 | `GET /management/logs` | 查询持久化日志，支持分页、级别和关键词筛选 |
 | `GET /management/logs/stream` | SSE 实时日志，支持筛选和断线续传 |
 | `GET /management/upstreams` | 检测 TMDB、TVDB 和 Bangumi 的可达性、HTTP 状态及耗时 |
+| `GET /management/episode-groups` | 查看已记录跳过 CureTMDb 的剧集列表 |
+| `GET /management/episode-groups/{tmdb_id}` | 查看单部剧集的跳过记录 |
+| `PUT /management/episode-groups/{tmdb_id}` | 手动添加或更新跳过记录（可选 JSON 请求体 `{"episode_group_id":"...","group_name":"..."}`） |
+| `DELETE /management/episode-groups/{tmdb_id}` | 移除跳过记录，恢复由 CureTMDb 接管分季 |
 
 上游检测单项超时 5 秒，不提交上游账户凭据；401/403 不代表网络故障。同一时间仅允许一次检测，重复请求返回 429。
 

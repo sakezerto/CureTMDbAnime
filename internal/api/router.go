@@ -42,26 +42,68 @@ func SetupRouter() *gin.Engine {
 	}
 
 	// 管理命名空间必须在本地结束，不能把管理令牌转发给 TMDB。
-	managementMethods := make(map[string][]string)
+	type managementRoute struct {
+		pattern string
+		methods []string
+	}
+	managementByPattern := make(map[string][]string)
+	managementOrder := make([]string, 0)
 	for _, route := range router.Routes() {
 		if isManagementPath(route.Path) {
-			managementMethods[route.Path] = append(managementMethods[route.Path], route.Method)
+			if _, exists := managementByPattern[route.Path]; !exists {
+				managementOrder = append(managementOrder, route.Path)
+			}
+			managementByPattern[route.Path] = append(managementByPattern[route.Path], route.Method)
 		}
+	}
+	managementRoutes := make([]managementRoute, 0, len(managementOrder))
+	for _, pattern := range managementOrder {
+		managementRoutes = append(managementRoutes, managementRoute{
+			pattern: pattern,
+			methods: managementByPattern[pattern],
+		})
 	}
 	router.NoRoute(func(c *gin.Context) {
 		if isManagementPath(c.Request.URL.Path) {
-			if methods := managementMethods[c.Request.URL.Path]; len(methods) > 0 {
-				c.Header("Allow", strings.Join(methods, ", "))
-				c.AbortWithStatusJSON(http.StatusMethodNotAllowed, gin.H{"message": "management method not allowed"})
-			} else {
-				c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"message": "management endpoint not found"})
+			for _, route := range managementRoutes {
+				if matchManagementPattern(route.pattern, c.Request.URL.Path) {
+					c.Header("Allow", strings.Join(route.methods, ", "))
+					c.AbortWithStatusJSON(http.StatusMethodNotAllowed, gin.H{"message": "management method not allowed"})
+					return
+				}
 			}
+			c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"message": "management endpoint not found"})
+			return
+		}
+		if groupID, ok := matchEpisodeGroupPath(c.Request.Method, c.Request.URL.Path); ok {
+			EpisodeGroupProxyHandler(c, groupID)
 			return
 		}
 		ProxyHandler(c)
 	})
 
 	return router
+}
+
+func matchManagementPattern(pattern, requestPath string) bool {
+	if pattern == requestPath {
+		return true
+	}
+	patternParts := strings.Split(pattern, "/")
+	requestParts := strings.Split(requestPath, "/")
+	if len(patternParts) != len(requestParts) {
+		return false
+	}
+	for i := range patternParts {
+		if patternParts[i] == requestParts[i] {
+			continue
+		}
+		if strings.HasPrefix(patternParts[i], ":") && requestParts[i] != "" {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func isManagementPath(requestPath string) bool {
