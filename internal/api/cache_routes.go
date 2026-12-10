@@ -39,6 +39,7 @@ func GetSeriesMappings(ginContext *gin.Context) {
 	episodeGroupID := strings.TrimSpace(ginContext.Query("episode_group"))
 	if episodeGroupID != "" {
 		ginContext.Header(HeaderCureTMDbBypass, "true")
+		ginContext.Header(HeaderCureTMDbEpisodeGroup, episodeGroupID)
 		if mappings, ok := bypass.GetGroupMapping(episodeGroupID, tmdbID); ok {
 			ginContext.Header(HeaderCureTMDbMappingSource, "episode_group")
 			logger.Debug("命中剧集组安全逐集映射缓存: tmdbID=%d, groupID=%s", tmdbID, episodeGroupID)
@@ -52,7 +53,7 @@ func GetSeriesMappings(ginContext *gin.Context) {
 
 	if resolveBypassForRequest(ginContext.Request.Context(), tmdbID) {
 		logger.Debug("剧集已记录剧集组，跳过 CureTMDb 映射返回: tmdbID=%d", tmdbID)
-		ginContext.Header(HeaderCureTMDbBypass, "true")
+		setBypassResponseHeaders(ginContext, tmdbID)
 		ginContext.JSON(http.StatusOK, response)
 		return
 	}
