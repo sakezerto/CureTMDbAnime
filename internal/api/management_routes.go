@@ -81,6 +81,7 @@ func RegisterManagementRoutes(router *gin.Engine) {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"message": "episode group bypass store unavailable"})
 			return
 		}
+		backfillMissingShowNames(c.Request.Context(), items)
 		c.JSON(http.StatusOK, gin.H{
 			"enabled":         config.AppSettings.EpisodeGroupBypass,
 			"emby_configured": emby.Configured(),
@@ -127,9 +128,13 @@ func RegisterManagementRoutes(router *gin.Engine) {
 				}
 			}
 		}
+		showName := strings.TrimSpace(req.ShowName)
+		if showName == "" {
+			showName = resolveShowName(c.Request.Context(), tmdbID, nil)
+		}
 		record, _, err := bypass.Upsert(bypass.UpsertInput{
 			TMDBID:         tmdbID,
-			ShowName:       req.ShowName,
+			ShowName:       showName,
 			EpisodeGroupID: req.EpisodeGroupID,
 			GroupName:      req.GroupName,
 			Source:         bypass.SourceManual,
@@ -177,37 +182,16 @@ func RegisterManagementRoutes(router *gin.Engine) {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"message": "episode group bypass store unavailable"})
 			return
 		}
-		scanned, matched, err := emby.GetClient().ListSeriesWithEpisodeGroups(c.Request.Context())
+		scanned, matchedCount, summary, err := SyncEmbyBypasses(c.Request.Context())
 		if err != nil {
 			logger.Warn("Emby 剧集组全量同步失败: %v", err)
-			c.JSON(http.StatusBadGateway, gin.H{"message": "请求 Emby API 失败: " + err.Error()})
+			c.JSON(http.StatusBadGateway, gin.H{"message": "同步 Emby 剧集组失败: " + err.Error()})
 			return
-		}
-		inputs := make([]bypass.UpsertInput, 0, len(matched))
-		for _, item := range matched {
-			inputs = append(inputs, bypass.UpsertInput{
-				TMDBID:         item.TMDBID,
-				ShowName:       item.ShowName,
-				EpisodeGroupID: item.EpisodeGroupID,
-				GroupName:      item.GroupName,
-				Source:         bypass.SourceEmby,
-			})
-		}
-		summary, err := bypass.SyncFromEmby(inputs)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"message": "保存 Emby 同步结果失败"})
-			return
-		}
-		splitter := processor.GetSeasonSplitterInstance()
-		for _, id := range summary.AffectedIDs {
-			splitter.InvalidateCache(id)
 		}
 		items, _ := bypass.List()
-		logger.Info("Emby 剧集组全量同步完成: 扫描=%d, 命中=%d, 新增=%d, 更新=%d, 移除=%d",
-			scanned, len(matched), summary.Added, summary.Updated, summary.Removed)
 		c.JSON(http.StatusOK, gin.H{
 			"scanned_series":         scanned,
-			"matched_episode_groups": len(matched),
+			"matched_episode_groups": matchedCount,
 			"added":                  summary.Added,
 			"updated":                summary.Updated,
 			"removed":                summary.Removed,
