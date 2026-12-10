@@ -80,7 +80,12 @@ func Initialize(dataDir string) error {
 	if err != nil {
 		return err
 	}
+	mappingStore, err := openMappingStore(dataDir)
+	if err != nil {
+		return err
+	}
 	activeStore.Store(store)
+	activeMappingStore.Store(mappingStore)
 	return nil
 }
 
@@ -89,6 +94,7 @@ func Close() {
 	lifecycleMu.Lock()
 	defer lifecycleMu.Unlock()
 	activeStore.Store(nil)
+	activeMappingStore.Store(nil)
 }
 
 // Available 返回全局跳过存储是否已初始化。

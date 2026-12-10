@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
+	"curetmdbanime/internal/bypass"
 	"curetmdbanime/internal/logger"
 	"curetmdbanime/internal/model"
 	"curetmdbanime/internal/processor"
@@ -34,8 +36,22 @@ func GetSeriesMappings(ginContext *gin.Context) {
 	}
 
 	response := map[string]map[string]model.IntPair{}
+	episodeGroupID := strings.TrimSpace(ginContext.Query("episode_group"))
+	if episodeGroupID != "" {
+		ginContext.Header(HeaderCureTMDbBypass, "true")
+		if mappings, ok := bypass.GetGroupMapping(episodeGroupID, tmdbID); ok {
+			ginContext.Header(HeaderCureTMDbMappingSource, "episode_group")
+			logger.Debug("命中剧集组安全逐集映射缓存: tmdbID=%d, groupID=%s", tmdbID, episodeGroupID)
+			ginContext.JSON(http.StatusOK, mappings)
+			return
+		}
+		logger.Debug("剧集组映射缓存未命中，返回空映射交由插件按剧集组上下文推断: tmdbID=%d, groupID=%s", tmdbID, episodeGroupID)
+		ginContext.JSON(http.StatusOK, response)
+		return
+	}
+
 	if resolveBypassForRequest(ginContext.Request.Context(), tmdbID) {
-		logger.Debug("剧集已记录剧集组，跳过映射缓存返回: tmdbID=%d", tmdbID)
+		logger.Debug("剧集已记录剧集组，跳过 CureTMDb 映射返回: tmdbID=%d", tmdbID)
 		ginContext.Header(HeaderCureTMDbBypass, "true")
 		ginContext.JSON(http.StatusOK, response)
 		return

@@ -408,3 +408,113 @@ func TestEpisodeGroupEdgeCasesAndDisableToggle(t *testing.T) {
 		t.Fatalf("disabled toggle should still rewrite with CureTMDb: status=%d body=%s", wShowDisabled.Code, wShowDisabled.Body.String())
 	}
 }
+
+func TestEpisodeGroupSafeMappingAndCacheRoute(t *testing.T) {
+	oldSettings, oldWriter := config.AppSettings, gin.DefaultWriter
+	gin.DefaultWriter = io.Discard
+	t.Cleanup(func() {
+		config.AppSettings = oldSettings
+		gin.DefaultWriter = oldWriter
+		bypass.Close()
+		processor.GetSeasonSplitterInstance().GetLogicCache().Flush()
+	})
+
+	dataDir := t.TempDir()
+	if err := bypass.Initialize(dataDir); err != nil {
+		t.Fatal(err)
+	}
+
+	// 场景：原 TMDB 有 S1(1..4) + S2(1..2) + 特别篇 S0E1；
+	// 剧集组 G-SHIFT 将原 S1 拆为 G-S1(1..2) + G-S2(1..2)，将原 S2 顺延为 G-S3(1..2)，并把 S0E1 放到 G-S3E3。
+	// 安全过滤规则：
+	// - 原 (1,3)->(2,1)、(1,4)->(2,2)：(1,3)/(1,4) 不在 G 目标点中 -> 必须包含
+	// - 原 (0,1)->(3,3)：特别篇不在常规 G 目标点中 -> 必须包含
+	// - 原 (2,1)->(3,1)、(2,2)->(3,2)：(2,1)/(2,2) 已是 G-S2 的合法集点 -> 必须剔除，避免误改已按 G 命名的 S02E01！
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/3/tv/episode_group/eg-shift" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":   "eg-shift",
+				"name": "3-Season Split",
+				"groups": []map[string]any{
+					{
+						"order": 1,
+						"episodes": []map[string]any{
+							{"show_id": 888, "season_number": 1, "episode_number": 1, "order": 0},
+							{"show_id": 888, "season_number": 1, "episode_number": 2, "order": 1},
+						},
+					},
+					{
+						"order": 2,
+						"episodes": []map[string]any{
+							{"show_id": 888, "season_number": 1, "episode_number": 3, "order": 0},
+							{"show_id": 888, "season_number": 1, "episode_number": 4, "order": 1},
+						},
+					},
+					{
+						"order": 3,
+						"episodes": []map[string]any{
+							{"show_id": 888, "season_number": 2, "episode_number": 1, "order": 0},
+							{"show_id": 888, "season_number": 2, "episode_number": 2, "order": 1},
+							{"show_id": 888, "season_number": 0, "episode_number": 1, "order": 2},
+						},
+					},
+				},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer upstream.Close()
+
+	config.AppSettings.TmdbAPIURL = upstream.URL
+	config.AppSettings.Proxy = ""
+	config.AppSettings.CureSource = ""
+	config.AppSettings.DataDir = dataDir
+	config.AppSettings.EpisodeGroupBypass = true
+	config.AppSettings.EmbyURL = ""
+	config.AppSettings.EmbyAPIKey = ""
+
+	router := SetupRouter()
+
+	// 1. 拦截剧集组请求后，自动提取并持久化安全逐集映射。
+	wEG := httptest.NewRecorder()
+	router.ServeHTTP(wEG, httptest.NewRequest(http.MethodGet, "/3/tv/episode_group/eg-shift?api_key=k", nil))
+	if wEG.Code != http.StatusOK {
+		t.Fatalf("episode_group proxy failed: %d", wEG.Code)
+	}
+
+	// 2. 重启模拟：Close + Initialize 后映射仍可从磁盘恢复。
+	bypass.Close()
+	if err := bypass.Initialize(dataDir); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. 带 ?episode_group=eg-shift 请求 /cache/mapping/888，返回安全剧集组映射。
+	wMapEG := httptest.NewRecorder()
+	router.ServeHTTP(wMapEG, httptest.NewRequest(http.MethodGet, "/cache/mapping/888?episode_group=eg-shift", nil))
+	if wMapEG.Code != http.StatusOK || wMapEG.Header().Get(HeaderCureTMDbBypass) != "true" || wMapEG.Header().Get(HeaderCureTMDbMappingSource) != "episode_group" {
+		t.Fatalf("unexpected /cache/mapping?episode_group response: code=%d headers=%v body=%s", wMapEG.Code, wMapEG.Header(), wMapEG.Body.String())
+	}
+	var got map[string]map[string]model.IntPair
+	if err := json.Unmarshal(wMapEG.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["1"]["3"] != (model.IntPair{Season: 2, Episode: 1}) || got["1"]["4"] != (model.IntPair{Season: 2, Episode: 2}) {
+		t.Fatalf("expected (1,3)->(2,1) and (1,4)->(2,2), got %+v", got)
+	}
+	if got["0"]["1"] != (model.IntPair{Season: 3, Episode: 3}) {
+		t.Fatalf("expected special (0,1)->(3,3), got %+v", got)
+	}
+	if _, exists := got["2"]; exists {
+		t.Fatalf("colliding source season 2 should be excluded from safe mapping to avoid rewriting valid G-S2 torrents, got %+v", got)
+	}
+
+	// 4. 不带 episode_group 请求 /cache/mapping/888，返回空映射 + X-CureTMDb-Bypass: true（不下发 CureTMDb 映射）。
+	wMapNoEG := httptest.NewRecorder()
+	router.ServeHTTP(wMapNoEG, httptest.NewRequest(http.MethodGet, "/cache/mapping/888", nil))
+	if wMapNoEG.Code != http.StatusOK || strings.TrimSpace(wMapNoEG.Body.String()) != "{}" || wMapNoEG.Header().Get(HeaderCureTMDbBypass) != "true" {
+		t.Fatalf("expected empty mapping without episode_group param: code=%d headers=%v body=%s", wMapNoEG.Code, wMapNoEG.Header(), wMapNoEG.Body.String())
+	}
+}
+

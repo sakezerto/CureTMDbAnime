@@ -8,6 +8,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,24 +19,34 @@ import (
 	"curetmdbanime/internal/config"
 	"curetmdbanime/internal/emby"
 	"curetmdbanime/internal/logger"
+	"curetmdbanime/internal/model"
 	"curetmdbanime/internal/net"
 	"curetmdbanime/internal/processor"
 )
 
 const (
-	episodeGroupPathPrefix = "/3/tv/episode_group/"
-	HeaderCureTMDbBypass   = "X-CureTMDb-Bypass"
+	episodeGroupPathPrefix      = "/3/tv/episode_group/"
+	HeaderCureTMDbBypass        = "X-CureTMDb-Bypass"
+	HeaderCureTMDbMappingSource = "X-CureTMDb-Mapping-Source"
 )
 
+type episodeGroupEpisode struct {
+	ShowID        int `json:"show_id"`
+	SeasonNumber  int `json:"season_number"`
+	EpisodeNumber int `json:"episode_number"`
+	Order         int `json:"order"`
+}
+
+type episodeGroupSeason struct {
+	Order    int                   `json:"order"`
+	Episodes []episodeGroupEpisode `json:"episodes"`
+}
+
 type episodeGroupPayload struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	ShowID int    `json:"show_id"`
-	Groups []struct {
-		Episodes []struct {
-			ShowID int `json:"show_id"`
-		} `json:"episodes"`
-	} `json:"groups"`
+	ID     string               `json:"id"`
+	Name   string               `json:"name"`
+	ShowID int                  `json:"show_id"`
+	Groups []episodeGroupSeason `json:"groups"`
 }
 
 type tvDetailNamePayload struct {
@@ -111,10 +123,10 @@ func matchEpisodeGroupPath(method, requestPath string) (string, bool) {
 	return groupID, true
 }
 
-func extractEpisodeGroupShows(body []byte) (string, string, []int, error) {
+func parseEpisodeGroupPayload(body []byte) (episodeGroupPayload, []int, error) {
 	var payload episodeGroupPayload
 	if err := json.Unmarshal(body, &payload); err != nil {
-		return "", "", nil, err
+		return payload, nil, err
 	}
 	seen := make(map[int]struct{})
 	showIDs := make([]int, 0, 1)
@@ -134,7 +146,74 @@ func extractEpisodeGroupShows(body []byte) (string, string, []int, error) {
 			appendShowID(episode.ShowID)
 		}
 	}
+	return payload, showIDs, nil
+}
+
+func extractEpisodeGroupShows(body []byte) (string, string, []int, error) {
+	payload, showIDs, err := parseEpisodeGroupPayload(body)
+	if err != nil {
+		return "", "", nil, err
+	}
 	return strings.TrimSpace(payload.ID), strings.TrimSpace(payload.Name), showIDs, nil
+}
+
+// buildSafeEpisodeGroupMappings 从 TMDB 剧集组 JSON 计算某部剧的安全逐集映射：
+// (原 TMDB 季, 原 TMDB 集) -> (剧集组 order 季, 剧集组内 1-based 集号)。
+// 为避免误改已经按剧集组正确命名的 PT 资源，仅保留原季集点不与剧集组有效常规季集点冲突的条目
+// （例如原 S1E13 -> 剧集组 S2E01、合并季原 S2E01 -> S1E13、特别篇 S0E01 -> S2E01）。
+func buildSafeEpisodeGroupMappings(payload episodeGroupPayload, showID int) map[string]map[string]model.IntPair {
+	groups := make([]episodeGroupSeason, 0, len(payload.Groups))
+	for _, group := range payload.Groups {
+		if group.Order < 1 || len(group.Episodes) == 0 {
+			continue
+		}
+		eps := make([]episodeGroupEpisode, len(group.Episodes))
+		copy(eps, group.Episodes)
+		sort.SliceStable(eps, func(i, j int) bool {
+			return eps[i].Order < eps[j].Order
+		})
+		groups = append(groups, episodeGroupSeason{
+			Order:    group.Order,
+			Episodes: eps,
+		})
+	}
+	sort.SliceStable(groups, func(i, j int) bool {
+		return groups[i].Order < groups[j].Order
+	})
+
+	targetPoints := make(map[model.IntPair]struct{})
+	for _, group := range groups {
+		for idx := range group.Episodes {
+			targetPoints[model.IntPair{Season: group.Order, Episode: idx + 1}] = struct{}{}
+		}
+	}
+
+	mappings := map[string]map[string]model.IntPair{}
+	for _, group := range groups {
+		for idx, ep := range group.Episodes {
+			if ep.ShowID > 0 && showID > 0 && ep.ShowID != showID {
+				continue
+			}
+			if ep.SeasonNumber < 0 || ep.EpisodeNumber <= 0 {
+				continue
+			}
+			src := model.IntPair{Season: ep.SeasonNumber, Episode: ep.EpisodeNumber}
+			dst := model.IntPair{Season: group.Order, Episode: idx + 1}
+			if src == dst {
+				continue
+			}
+			if _, collides := targetPoints[src]; collides {
+				continue
+			}
+			seasonKey := strconv.Itoa(src.Season)
+			epKey := strconv.Itoa(src.Episode)
+			if _, ok := mappings[seasonKey]; !ok {
+				mappings[seasonKey] = map[string]model.IntPair{}
+			}
+			mappings[seasonKey][epKey] = dst
+		}
+	}
+	return mappings
 }
 
 func decodePayloadForInspection(body []byte, contentEncoding string) ([]byte, error) {
@@ -248,7 +327,7 @@ func recordEpisodeGroupFromResponse(fallbackGroupID string, bodyBytes []byte, co
 		logger.Warn("解压剧集组响应失败，跳过记录: groupID=%s, err=%v", fallbackGroupID, err)
 		return
 	}
-	parsedGroupID, groupName, showIDs, err := extractEpisodeGroupShows(inspectBytes)
+	payload, showIDs, err := parseEpisodeGroupPayload(inspectBytes)
 	if err != nil {
 		logger.Warn("解析剧集组响应 JSON 失败，跳过记录: groupID=%s, err=%v", fallbackGroupID, err)
 		return
@@ -258,6 +337,8 @@ func recordEpisodeGroupFromResponse(fallbackGroupID string, bodyBytes []byte, co
 		return
 	}
 
+	parsedGroupID := strings.TrimSpace(payload.ID)
+	groupName := strings.TrimSpace(payload.Name)
 	effectiveGroupID := parsedGroupID
 	if effectiveGroupID == "" {
 		effectiveGroupID = fallbackGroupID
@@ -268,6 +349,12 @@ func recordEpisodeGroupFromResponse(fallbackGroupID string, bodyBytes []byte, co
 	for _, showID := range showIDs {
 		splitter.InvalidateCache(showID)
 		embyClient.InvalidateCache(showID)
+
+		groupMappings := buildSafeEpisodeGroupMappings(payload, showID)
+		if mapErr := bypass.SaveGroupMapping(effectiveGroupID, showID, groupMappings); mapErr != nil && !errors.Is(mapErr, bypass.ErrNotInitialized) {
+			logger.Warn("保存剧集组逐集映射缓存失败: tmdbID=%d, groupID=%s, err=%v", showID, effectiveGroupID, mapErr)
+		}
+
 		_, changed, recErr := bypass.RecordBypass(showID, effectiveGroupID, groupName)
 		if recErr != nil {
 			if errors.Is(recErr, bypass.ErrNotInitialized) {
