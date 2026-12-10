@@ -47,13 +47,22 @@ func main() {
 	if count := bypass.Count(); count > 0 {
 		logger.Info("已加载剧集组跳过记录: count=%d", count)
 	}
-	if emby.Configured() {
-		logger.Info("已启用 Emby 剧集组自动联动: url=%s, cache=%ds", emby.DisplayURL(), config.AppSettings.EmbyCacheSec)
-	}
-
 	// 监听系统退出信号，收到中断时优雅关闭
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if emby.Configured() {
+		logger.Info("已启用 Emby 剧集组自动联动: url=%s, cache=%ds", emby.DisplayURL(), config.AppSettings.EmbyCacheSec)
+		if config.AppSettings.EpisodeGroupBypass {
+			go func() {
+				syncCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				defer cancel()
+				if _, _, _, err := api.SyncEmbyBypasses(syncCtx); err != nil {
+					logger.Warn("启动时自动同步 Emby 剧集组失败（稍后可自动恢复或在控制台手动同步）: %v", err)
+				}
+			}()
+		}
+	}
 
 	router := api.SetupRouter()
 	addr := fmt.Sprintf("%s:%d", config.AppSettings.Host, config.AppSettings.Port)

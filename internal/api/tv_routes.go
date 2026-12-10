@@ -73,6 +73,7 @@ func GetTVDetails(ginContext *gin.Context, tvService *service.TVService, ctx con
 	}
 
 	logger.Info("API 请求: 获取剧集详情, TMDB ID: %d", tmdbID)
+	captureTMDBRequestAuth(ginContext.Request)
 	if resolveBypassForRequest(ctx, tmdbID) {
 		logger.Info("剧集已记录剧集组，跳过 CureTMDb 修正并直通 TMDB: path=%s, TMDB ID=%d", ginContext.Request.URL.Path, tmdbID)
 		ginContext.Header(HeaderCureTMDbBypass, "true")
@@ -90,6 +91,7 @@ func GetTVDetails(ginContext *gin.Context, tvService *service.TVService, ctx con
 		handleError(ginContext, model.NewServiceError(http.StatusNotFound, fmt.Sprintf("未找到 TMDB ID 为 %d 的剧集详情", tmdbID), nil))
 		return
 	}
+	rememberShowNamePtr(tmdbID, tvDetails.Name, tvDetails.OriginalName)
 	ginContext.JSON(http.StatusOK, tvDetails)
 }
 

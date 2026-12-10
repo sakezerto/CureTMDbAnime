@@ -282,3 +282,147 @@ func TestWebUIRoutesAndOpportunisticShowNameCapture(t *testing.T) {
 		t.Fatalf("expected opportunistic ShowName capture, got ok=%v rec=%+v", ok, rec)
 	}
 }
+
+func TestEpisodeGroupNoFalsePositiveWithEmbyAndShowNameBackfill(t *testing.T) {
+	oldSettings, oldWriter := config.AppSettings, gin.DefaultWriter
+	gin.DefaultWriter = io.Discard
+	t.Cleanup(func() {
+		config.AppSettings = oldSettings
+		gin.DefaultWriter = oldWriter
+		bypass.Close()
+		emby.GetClient().FlushCache()
+		resetShowNameCachesForTest()
+		processor.GetSeasonSplitterInstance().GetLogicCache().Flush()
+	})
+
+	dataDir := t.TempDir()
+	if err := bypass.Initialize(dataDir); err != nil {
+		t.Fatal(err)
+	}
+	resetShowNameCachesForTest()
+
+	// Emby 中仅 91768 配置了剧集组，220542 未配置剧集组，5687 未入库。
+	embyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch q.Get("AnyProviderIdEquals") {
+		case "tmdb.91768":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Items": []map[string]any{
+					{"Id": "1", "Name": "爱书的下克上", "ProviderIds": map[string]string{"Tmdb": "91768", "TmdbEpisodeGroup": "eg-91768"}},
+				},
+			})
+		case "tmdb.220542":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Items": []map[string]any{
+					{"Id": "2", "Name": "药屋少女的呢喃", "ProviderIds": map[string]string{"Tmdb": "220542"}},
+				},
+			})
+		case "tmdb.5687":
+			_ = json.NewEncoder(w).Encode(map[string]any{"Items": []map[string]any{}})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Items": []map[string]any{
+					{"Id": "1", "Name": "爱书的下克上", "ProviderIds": map[string]string{"Tmdb": "91768", "TmdbEpisodeGroup": "eg-91768"}},
+					{"Id": "2", "Name": "药屋少女的呢喃", "ProviderIds": map[string]string{"Tmdb": "220542"}},
+				},
+			})
+		}
+	}))
+	defer embyServer.Close()
+
+	tmdbServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/3/tv/episode_group/eg-5687":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "eg-5687", "name": "Production Order", "type": 6,
+				"groups": []map[string]any{{"order": 1, "episodes": []map[string]any{{"show_id": 5687, "season_number": 1, "episode_number": 1, "order": 0}}}},
+			})
+		case "/3/tv/episode_group/eg-220542":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "eg-220542", "name": "Seasons", "type": 6,
+				"groups": []map[string]any{{"order": 1, "episodes": []map[string]any{{"show_id": 220542, "season_number": 1, "episode_number": 1, "order": 0}}}},
+			})
+		case "/3/tv/episode_group/eg-91768":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "eg-91768", "name": "Seasons", "type": 6,
+				"groups": []map[string]any{{"order": 1, "episodes": []map[string]any{{"show_id": 91768, "season_number": 1, "episode_number": 1, "order": 0}}}},
+			})
+		case "/3/tv/5687":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 5687, "name": "测试剧名5687"})
+		case "/3/tv/280042":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 280042, "name": "测试剧名280042"})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer tmdbServer.Close()
+
+	config.AppSettings.TmdbAPIURL = tmdbServer.URL
+	config.AppSettings.Proxy = ""
+	config.AppSettings.CureSource = ""
+	config.AppSettings.DataDir = dataDir
+	config.AppSettings.EpisodeGroupBypass = true
+	config.AppSettings.EmbyURL = embyServer.URL
+	config.AppSettings.EmbyAPIKey = "emby-token"
+	config.AppSettings.EmbyCacheSec = 5
+	config.AppSettings.ManagementToken = "secret-tok"
+
+	emby.GetClient().FlushCache()
+	router := SetupRouter()
+
+	// 1. Emby 已配置时：MoviePilot 探测 5687（未入库）和 220542（未设剧集组）的 type=6 剧集组，
+	// 均不应误加到跳过列表，而 91768（Emby 已设剧集组）应写入并带中文剧名和剧集组名！
+	for _, path := range []string{
+		"/3/tv/episode_group/eg-5687?api_key=k",
+		"/3/tv/episode_group/eg-220542?api_key=k",
+		"/3/tv/episode_group/eg-91768?api_key=k",
+	} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("request %s failed: %d", path, w.Code)
+		}
+	}
+	if bypass.IsBypassed(5687) {
+		t.Fatal("5687 (not in Emby) should NOT be added to bypass store by MP year probe")
+	}
+	if bypass.IsBypassed(220542) {
+		t.Fatal("220542 (no episode group in Emby) should NOT be added to bypass store by MP year probe")
+	}
+	// 但 5687 的安全剧集组映射缓存应照常保存，供 MP 显式指定时使用。
+	if _, ok := bypass.GetGroupMapping("eg-5687", 5687); !ok {
+		t.Fatal("expected safe group mapping cache to still be saved for eg-5687")
+	}
+	rec91768, ok := bypass.Get(91768)
+	if !ok || rec91768.ShowName != "爱书的下克上" || rec91768.GroupName != "Seasons" || rec91768.Source != bypass.SourceEmby {
+		t.Fatalf("expected 91768 recorded with Emby show name + group name, got ok=%v rec=%+v", ok, rec91768)
+	}
+
+	// 2. 启动/全量同步清理历史遗留的误加无名条目（280042），保留真实 Emby 条目和手动条目。
+	_, _, _ = bypass.RecordBypass(280042, "eg-old", "Seasons")
+	if !bypass.IsBypassed(280042) {
+		t.Fatal("expected 280042 seeded")
+	}
+	_, _, summary, err := SyncEmbyBypasses(t.Context())
+	if err != nil || summary.Removed != 1 || bypass.IsBypassed(280042) || !bypass.IsBypassed(91768) {
+		t.Fatalf("expected SyncEmbyBypasses to remove stale 280042 and keep 91768: err=%v summary=%+v", err, summary)
+	}
+
+	// 3. 未配置 Emby 且存在无名旧条目（280042）时，访问 GET /management/episode-groups 自动从 TMDB 补全中文剧名！
+	config.AppSettings.EmbyURL = ""
+	config.AppSettings.EmbyAPIKey = ""
+	_, _, _ = bypass.RecordBypass(280042, "eg-old", "Seasons")
+	reqList := httptest.NewRequest(http.MethodGet, "/management/episode-groups", nil)
+	reqList.Header.Set("Authorization", "Bearer secret-tok")
+	wList := httptest.NewRecorder()
+	router.ServeHTTP(wList, reqList)
+	if wList.Code != http.StatusOK || !strings.Contains(wList.Body.String(), "测试剧名280042") {
+		t.Fatalf("expected GET /management/episode-groups to backfill show_name from TMDB, got code=%d body=%s", wList.Code, wList.Body.String())
+	}
+	rec280042, ok := bypass.Get(280042)
+	if !ok || rec280042.ShowName != "测试剧名280042" {
+		t.Fatalf("expected persisted backfilled ShowName for 280042, got ok=%v rec=%+v", ok, rec280042)
+	}
+}
+
