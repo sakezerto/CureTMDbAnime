@@ -160,6 +160,19 @@ func (ss *SeasonSplitter) MappingSnapshot(tmdbID int) *model.LogicSeries {
 	return logic
 }
 
+// InvalidateCache 清除指定剧集的分季缓存和备用映射快照。
+func (ss *SeasonSplitter) InvalidateCache(tmdbID int) {
+	cacheKey := fmt.Sprintf("logic_series_%d", tmdbID)
+	ss.buildMu.Lock()
+	defer ss.buildMu.Unlock()
+	if ss.logicCache != nil {
+		ss.logicCache.Delete(cacheKey)
+	}
+	if ss.lastGoodCache != nil {
+		ss.lastGoodCache.Delete(cacheKey)
+	}
+}
+
 // GetLogicSeries 按 ID 合并构建；调用方只控制自己的等待，
 // 共享任务保留请求上下文值，并使用独立且有上限的执行时间。
 func (ss *SeasonSplitter) GetLogicSeries(ctx context.Context, tmdbID int, originalInfo map[string]any, params url.Values) (*model.LogicSeries, *model.ServiceError) {

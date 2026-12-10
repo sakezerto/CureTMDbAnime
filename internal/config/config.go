@@ -11,21 +11,22 @@ import (
 
 // 应用配置。新增普通配置只需在这里声明类型、参数名、默认值和说明。
 type Settings struct {
-	ManagementToken   string   `option:"management-token" default:"" usage:"可选管理接口令牌；为空时无需鉴权，设置后要求 Bearer 令牌" sensitive:"true"`
-	Host              string   `option:"host" default:"0.0.0.0" usage:"服务监听地址"`
-	Port              int      `option:"port" default:"8632" usage:"服务监听端口"`
-	Debug             bool     `option:"debug" default:"false" usage:"启用调试日志"`
-	TmdbAPIURL        string   `option:"tmdb-api-url" default:"https://api.themoviedb.org" usage:"TMDB API 上游地址"`
-	CureSource        string   `option:"cure-source" default:"https://raw.githubusercontent.com/wikrin/CureTMDb/main/tv.json" usage:"修正规则的源数据 URL (JSON)"`
-	Proxy             string   `option:"proxy" default:"" usage:"可选：请求上游时使用的 HTTP/HTTPS 代理" sensitive:"true"`
-	DataDir           string   `option:"data-dir" default:"/opt/data" usage:"数据存储目录"`
-	LogMaxSizeMiB     int      `option:"log-max-size-mib" default:"10" usage:"单个日志文件大小上限（MiB），必须为正整数"`
-	LogMaxFiles       int      `option:"log-max-files" default:"5" usage:"日志文件总数上限（包含当前文件），必须为正整数"`
-	BangumiAPIURL     string   `option:"bangumi-api-url" default:"https://api.bgm.tv/" usage:"Bangumi API 上游地址"`
-	BangumiUseProxy   bool     `option:"bangumi-use-proxy" default:"false" usage:"Bangumi API 请求是否使用 PROXY"`
-	ReferencePriority []string `option:"reference-priority" default:"tvdb,bangumi" usage:"分季参照源优先级，逗号分隔"`
-	TVDBAPIKey        string   `option:"tvdb-api-key" default:"" usage:"TVDB API 密钥，可覆盖构建时内置密钥" sensitive:"true"`
-	TVDBAPIURL        string   `option:"tvdb-api-url" default:"https://api4.thetvdb.com/v4" usage:"TVDB API 上游地址"`
+	ManagementToken    string   `option:"management-token" default:"" usage:"可选管理接口令牌；为空时无需鉴权，设置后要求 Bearer 令牌" sensitive:"true"`
+	Host               string   `option:"host" default:"0.0.0.0" usage:"服务监听地址"`
+	Port               int      `option:"port" default:"8632" usage:"服务监听端口"`
+	Debug              bool     `option:"debug" default:"false" usage:"启用调试日志"`
+	TmdbAPIURL         string   `option:"tmdb-api-url" default:"https://api.themoviedb.org" usage:"TMDB API 上游地址"`
+	CureSource         string   `option:"cure-source" default:"https://raw.githubusercontent.com/wikrin/CureTMDb/main/tv.json" usage:"修正规则的源数据 URL (JSON)"`
+	Proxy              string   `option:"proxy" default:"" usage:"可选：请求上游时使用的 HTTP/HTTPS 代理" sensitive:"true"`
+	DataDir            string   `option:"data-dir" default:"/opt/data" usage:"数据存储目录"`
+	LogMaxSizeMiB      int      `option:"log-max-size-mib" default:"10" usage:"单个日志文件大小上限（MiB），必须为正整数"`
+	LogMaxFiles        int      `option:"log-max-files" default:"5" usage:"日志文件总数上限（包含当前文件），必须为正整数"`
+	BangumiAPIURL      string   `option:"bangumi-api-url" default:"https://api.bgm.tv/" usage:"Bangumi API 上游地址"`
+	BangumiUseProxy    bool     `option:"bangumi-use-proxy" default:"false" usage:"Bangumi API 请求是否使用 PROXY"`
+	ReferencePriority  []string `option:"reference-priority" default:"tvdb,bangumi" usage:"分季参照源优先级，逗号分隔"`
+	TVDBAPIKey         string   `option:"tvdb-api-key" default:"" usage:"TVDB API 密钥，可覆盖构建时内置密钥" sensitive:"true"`
+	TVDBAPIURL         string   `option:"tvdb-api-url" default:"https://api4.thetvdb.com/v4" usage:"TVDB API 上游地址"`
+	EpisodeGroupBypass bool     `option:"episode-group-bypass" default:"true" usage:"拦截剧集组请求并记录对应剧集，后续跳过 CureTMDb 分季修正"`
 }
 
 var DefaultSettings = newDefaultSettings()

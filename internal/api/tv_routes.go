@@ -73,6 +73,11 @@ func GetTVDetails(ginContext *gin.Context, tvService *service.TVService, ctx con
 	}
 
 	logger.Info("API 请求: 获取剧集详情, TMDB ID: %d", tmdbID)
+	if shouldBypassCureTMDb(tmdbID) {
+		logger.Info("剧集已记录剧集组，跳过 CureTMDb 修正并直通 TMDB: path=%s, TMDB ID=%d", ginContext.Request.URL.Path, tmdbID)
+		ProxyHandler(ginContext)
+		return
+	}
 
 	params := ginContext.Request.URL.Query()
 	tvDetails, serviceErr := tvService.GetTVDetail(ctx, tmdbID, params)
@@ -104,6 +109,11 @@ func GetSeasonDetails(ginContext *gin.Context, tvService *service.TVService, ctx
 	}
 
 	logger.Info("API 请求: 获取季度详情, TMDB ID: %d, 季号: %d", tmdbID, seasonNumber)
+	if shouldBypassCureTMDb(tmdbID) {
+		logger.Info("剧集已记录剧集组，跳过 CureTMDb 修正并直通 TMDB: path=%s, TMDB ID=%d", ginContext.Request.URL.Path, tmdbID)
+		ProxyHandler(ginContext)
+		return
+	}
 
 	params := ginContext.Request.URL.Query()
 	seasonDetails, serviceErr := tvService.GetSeasonDetail(ctx, tmdbID, seasonNumber, params)
@@ -141,6 +151,11 @@ func GetEpisodeDetails(ginContext *gin.Context, tvService *service.TVService, ct
 	}
 
 	logger.Info("API 请求: 获取单集详情, TMDB ID: %d, 季号: %d, 剧集号: %d", tmdbID, seasonNumber, episodeNumber)
+	if shouldBypassCureTMDb(tmdbID) {
+		logger.Info("剧集已记录剧集组，跳过 CureTMDb 修正并直通 TMDB: path=%s, TMDB ID=%d", ginContext.Request.URL.Path, tmdbID)
+		ProxyHandler(ginContext)
+		return
+	}
 
 	params := ginContext.Request.URL.Query()
 	episodeDetails, serviceErr := tvService.GetEpisodeDetail(ctx, tmdbID, seasonNumber, episodeNumber, params)

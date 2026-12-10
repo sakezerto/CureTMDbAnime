@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"curetmdbanime/internal/api"
+	"curetmdbanime/internal/bypass"
 	"curetmdbanime/internal/cli"
 	"curetmdbanime/internal/config"
 	"curetmdbanime/internal/logger"
@@ -38,6 +39,13 @@ func main() {
 			fmt.Fprintf(os.Stderr, "关闭持久化日志失败: %v\n", err)
 		}
 	}()
+	if err := bypass.Initialize(config.AppSettings.DataDir); err != nil {
+		logger.Fatal("剧集组跳过记录初始化失败: %v", err)
+	}
+	defer bypass.Close()
+	if count := bypass.Count(); count > 0 {
+		logger.Info("已加载剧集组跳过记录: count=%d", count)
+	}
 
 	// 监听系统退出信号，收到中断时优雅关闭
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

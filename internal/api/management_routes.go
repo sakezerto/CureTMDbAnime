@@ -3,14 +3,20 @@ package api
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"curetmdbanime/internal/bypass"
 	"curetmdbanime/internal/config"
 	"curetmdbanime/internal/logger"
+	"curetmdbanime/internal/processor"
 	"github.com/gin-gonic/gin"
 )
 
@@ -31,9 +37,14 @@ func RegisterManagementRoutes(router *gin.Engine) {
 		c.JSON(http.StatusOK, gin.H{
 			"service": "curetmdbanime", "api_version": 1, "status": "healthy",
 			"version": config.Version, "uptime_seconds": int64(time.Since(startedAt).Seconds()),
-			"capabilities":             gin.H{"logs": true, "upstreams": true, "persistent_logs": true, "log_stream": true},
+			"capabilities":             gin.H{"logs": true, "upstreams": true, "persistent_logs": true, "log_stream": true, "episode_group_bypass": true},
 			"management_auth_required": config.AppSettings.ManagementToken != "",
 			"logging":                  logger.Status(),
+			"episode_group_bypass": gin.H{
+				"enabled":   config.AppSettings.EpisodeGroupBypass,
+				"available": bypass.Available(),
+				"count":     bypass.Count(),
+			},
 		})
 	})
 	group := router.Group("/management", managementAuth)
@@ -51,6 +62,89 @@ func RegisterManagementRoutes(router *gin.Engine) {
 		c.JSON(http.StatusOK, result)
 	})
 	group.GET("/logs/stream", logStream)
+	group.GET("/episode-groups", func(c *gin.Context) {
+		items, err := bypass.List()
+		if err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"message": "episode group bypass store unavailable"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"enabled": config.AppSettings.EpisodeGroupBypass,
+			"count":   len(items),
+			"items":   items,
+		})
+	})
+	group.GET("/episode-groups/:tmdb_id", func(c *gin.Context) {
+		tmdbID, ok := parsePositiveTMDBID(c)
+		if !ok {
+			return
+		}
+		if !bypass.Available() {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"message": "episode group bypass store unavailable"})
+			return
+		}
+		record, found := bypass.Get(tmdbID)
+		if !found {
+			c.JSON(http.StatusNotFound, gin.H{"message": "episode group bypass record not found"})
+			return
+		}
+		c.JSON(http.StatusOK, record)
+	})
+	group.PUT("/episode-groups/:tmdb_id", func(c *gin.Context) {
+		tmdbID, ok := parsePositiveTMDBID(c)
+		if !ok {
+			return
+		}
+		var req struct {
+			EpisodeGroupID string `json:"episode_group_id"`
+			GroupName      string `json:"group_name"`
+		}
+		if c.Request.Body != nil {
+			bodyBytes, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"message": "invalid request body"})
+				return
+			}
+			if len(strings.TrimSpace(string(bodyBytes))) > 0 {
+				if err := json.Unmarshal(bodyBytes, &req); err != nil {
+					c.JSON(http.StatusBadRequest, gin.H{"message": "invalid json body"})
+					return
+				}
+			}
+		}
+		record, _, err := bypass.RecordBypass(tmdbID, req.EpisodeGroupID, req.GroupName)
+		if err != nil {
+			if errors.Is(err, bypass.ErrNotInitialized) {
+				c.JSON(http.StatusServiceUnavailable, gin.H{"message": "episode group bypass store unavailable"})
+				return
+			}
+			c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to save episode group bypass record"})
+			return
+		}
+		processor.GetSeasonSplitterInstance().InvalidateCache(tmdbID)
+		c.JSON(http.StatusOK, record)
+	})
+	group.DELETE("/episode-groups/:tmdb_id", func(c *gin.Context) {
+		tmdbID, ok := parsePositiveTMDBID(c)
+		if !ok {
+			return
+		}
+		removed, err := bypass.Delete(tmdbID)
+		if err != nil {
+			if errors.Is(err, bypass.ErrNotInitialized) {
+				c.JSON(http.StatusServiceUnavailable, gin.H{"message": "episode group bypass store unavailable"})
+				return
+			}
+			c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to delete episode group bypass record"})
+			return
+		}
+		if !removed {
+			c.JSON(http.StatusNotFound, gin.H{"message": "episode group bypass record not found"})
+			return
+		}
+		logger.Info("已从剧集组跳过列表中移除剧集: TMDB ID=%d", tmdbID)
+		c.JSON(http.StatusOK, gin.H{"removed": true, "tmdb_id": tmdbID})
+	})
 	group.GET("/upstreams", func(c *gin.Context) {
 		select {
 		case probeGate <- struct{}{}:
@@ -84,6 +178,16 @@ func RegisterManagementRoutes(router *gin.Engine) {
 		wg.Wait()
 		c.JSON(200, gin.H{"checked_at": time.Now().UTC().Format(time.RFC3339), "items": results})
 	})
+}
+
+func parsePositiveTMDBID(c *gin.Context) (int, bool) {
+	raw := c.Param("tmdb_id")
+	tmdbID, err := strconv.Atoi(raw)
+	if err != nil || tmdbID <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid tmdb_id"})
+		return 0, false
+	}
+	return tmdbID, true
 }
 
 func managementAuth(c *gin.Context) {

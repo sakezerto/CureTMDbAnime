@@ -17,6 +17,7 @@ import (
 const (
 	HeaderContentLength    = "Content-Length"
 	HeaderTransferEncoding = "Transfer-Encoding"
+	HeaderAcceptEncoding   = "Accept-Encoding"
 	HeaderHost             = "Host"
 	XForwardedHost         = "X-Forwarded-Host"
 	HeaderUserAgent        = "User-Agent"
@@ -30,34 +31,55 @@ const (
 	ErrMsgCopyResponseBodyFailed      = "复制响应体失败"
 )
 
-// 代理所有传入的客户端请求到配置的上游 TMDB URL
-func ProxyHandler(c *gin.Context) {
-	requestURI := c.Request.RequestURI
-	upstreamURL := fmt.Sprintf("%s%s", config.AppSettings.TmdbAPIURL, requestURI)
-	query := c.Request.URL.RawQuery
+func buildUpstreamRequest(c *gin.Context, stripAcceptEncoding bool) (*http.Request, error) {
+	requestURI := c.Request.URL.RequestURI()
+	if requestURI == "" {
+		requestURI = c.Request.RequestURI
+	}
+	upstreamURL := fmt.Sprintf("%s%s", strings.TrimRight(config.AppSettings.TmdbAPIURL, "/"), requestURI)
 
 	// 创建上游请求, 流式传输请求体
 	req, err := http.NewRequestWithContext(c.Request.Context(), c.Request.Method, upstreamURL, c.Request.Body)
 	if err != nil {
-		logger.Error("%s: %v", ErrMsgCreateUpstreamRequestFailed, err)
-		c.String(http.StatusBadGateway, ErrMsgCreateUpstreamRequestFailed)
-		return
+		return nil, err
 	}
-
-	// 复制查询参数
-	req.URL.RawQuery = query
 
 	// 复制客户端请求头, 过滤 Content-Length, Transfer-Encoding 和 Host
 	req.Header = make(http.Header)
 	for header, values := range c.Request.Header {
+		if strings.EqualFold(header, HeaderContentLength) ||
+			strings.EqualFold(header, HeaderTransferEncoding) ||
+			strings.EqualFold(header, HeaderHost) ||
+			strings.EqualFold(header, XForwardedHost) ||
+			(stripAcceptEncoding && strings.EqualFold(header, HeaderAcceptEncoding)) {
+			continue
+		}
+		for _, value := range values {
+			req.Header.Add(header, value)
+		}
+	}
+	return req, nil
+}
+
+func copyResponseHeaders(dst, src http.Header) {
+	// 复制上游响应头部, 过滤 Content-Length 和 Transfer-Encoding
+	for header, values := range src {
 		if !strings.EqualFold(header, HeaderContentLength) &&
-			!strings.EqualFold(header, HeaderTransferEncoding) &&
-			!strings.EqualFold(header, HeaderHost) &&
-			!strings.EqualFold(header, XForwardedHost) {
+			!strings.EqualFold(header, HeaderTransferEncoding) {
 			for _, value := range values {
-				req.Header.Add(header, value)
+				dst.Add(header, value)
 			}
 		}
+	}
+}
+
+// 代理所有传入的客户端请求到配置的上游 TMDB URL
+func ProxyHandler(c *gin.Context) {
+	req, err := buildUpstreamRequest(c, false)
+	if err != nil {
+		logger.Error("%s: %v", ErrMsgCreateUpstreamRequestFailed, err)
+		c.String(http.StatusBadGateway, ErrMsgCreateUpstreamRequestFailed)
+		return
 	}
 
 	// 使用 HTTP 客户端发送代理请求
@@ -69,15 +91,7 @@ func ProxyHandler(c *gin.Context) {
 	}
 	defer resp.Body.Close()
 
-	// 复制上游响应头部, 过滤 Content-Length 和 Transfer-Encoding
-	for header, values := range resp.Header {
-		if !strings.EqualFold(header, HeaderContentLength) &&
-			!strings.EqualFold(header, HeaderTransferEncoding) {
-			for _, value := range values {
-				c.Writer.Header().Add(header, value)
-			}
-		}
-	}
+	copyResponseHeaders(c.Writer.Header(), resp.Header)
 
 	// 设置响应状态码
 	c.Status(resp.StatusCode)
