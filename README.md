@@ -111,6 +111,9 @@ Bangumi 的续集关系、条目详情或必要集序查询失败时，整份参
 | `TVDB_API_KEY` | `--tvdb-api-key` | 官方产物内置；源码构建为空 | TVDB API 密钥，可覆盖构建时内置密钥 |
 | `TVDB_API_URL` | `--tvdb-api-url` | `https://api4.thetvdb.com/v4` | TVDB API 上游地址 |
 | `EPISODE_GROUP_BYPASS` | `--episode-group-bypass` | `true` | 拦截 `GET /3/tv/episode_group/{group_id}` 并持久化记录对应剧集，后续跳过 CureTMDb 分季修正 |
+| `EMBY_URL` | `--emby-url` | 空 | 可选：Emby 服务地址（如 `http://emby:8096`），启用后实时联动 Emby 剧集组状态 |
+| `EMBY_API_KEY` | `--emby-api-key` | 空 | 可选：Emby API 密钥（与 `EMBY_URL` 配合使用） |
+| `EMBY_CACHE_SEC` | `--emby-cache-sec` | `5` | Emby 剧集组状态实时查询短缓存秒数，正整数 |
 
 示例：
 
@@ -190,14 +193,17 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
 
 | 接口 | 说明 |
 |------|------|
-| `GET /management/health` | 公开健康检查，返回版本、运行时长、鉴权要求、日志存储和剧集组跳过状态，不检测上游 |
+| `GET /` / `GET /ui` | 内置 Web 管理控制台（查看/搜索/同步/恢复剧集组跳过、检测上游、查看实时日志） |
+| `GET /management/health` | 公开健康检查，返回版本、运行时长、鉴权要求、日志存储、剧集组跳过和 Emby 联动状态，不检测上游 |
 | `GET /management/logs` | 查询持久化日志，支持分页、级别和关键词筛选 |
 | `GET /management/logs/stream` | SSE 实时日志，支持筛选和断线续传 |
 | `GET /management/upstreams` | 检测 TMDB、TVDB 和 Bangumi 的可达性、HTTP 状态及耗时 |
-| `GET /management/episode-groups` | 查看已记录跳过 CureTMDb 的剧集列表 |
+| `GET /management/episode-groups` | 查看已记录跳过 CureTMDb 的剧集列表（含剧集名称、来源、剧集组信息） |
 | `GET /management/episode-groups/{tmdb_id}` | 查看单部剧集的跳过记录 |
-| `PUT /management/episode-groups/{tmdb_id}` | 手动添加或更新跳过记录（可选 JSON 请求体 `{"episode_group_id":"...","group_name":"..."}`） |
+| `PUT /management/episode-groups/{tmdb_id}` | 手动添加或更新跳过记录（可选 JSON 请求体 `{"show_name":"...","episode_group_id":"...","group_name":"..."}`） |
 | `DELETE /management/episode-groups/{tmdb_id}` | 移除跳过记录，恢复由 CureTMDb 接管分季 |
+| `POST /management/emby/sync` | 从 Emby 媒体库全量同步所有配置了剧集组的剧集（自动清理 Emby 中已取消剧集组的非手动记录） |
+| `GET /management/emby/search?q=关键词` | 按剧名搜索 Emby 媒体库剧集（供 Web 控制台免记 TMDB ID 添加） |
 
 上游检测单项超时 5 秒，不提交上游账户凭据；401/403 不代表网络故障。同一时间仅允许一次检测，重复请求返回 429。
 

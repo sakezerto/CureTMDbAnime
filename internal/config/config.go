@@ -27,6 +27,9 @@ type Settings struct {
 	TVDBAPIKey         string   `option:"tvdb-api-key" default:"" usage:"TVDB API 密钥，可覆盖构建时内置密钥" sensitive:"true"`
 	TVDBAPIURL         string   `option:"tvdb-api-url" default:"https://api4.thetvdb.com/v4" usage:"TVDB API 上游地址"`
 	EpisodeGroupBypass bool     `option:"episode-group-bypass" default:"true" usage:"拦截剧集组请求并记录对应剧集，后续跳过 CureTMDb 分季修正"`
+	EmbyURL            string   `option:"emby-url" default:"" usage:"可选：Emby 服务地址（如 http://emby:8096），启用后自动实时联动剧集组状态"`
+	EmbyAPIKey         string   `option:"emby-api-key" default:"" usage:"可选：Emby API 密钥（与 EMBY_URL 配合使用）" sensitive:"true"`
+	EmbyCacheSec       int      `option:"emby-cache-sec" default:"5" usage:"Emby 剧集组状态查询短缓存秒数，正整数"`
 }
 
 var DefaultSettings = newDefaultSettings()
@@ -98,6 +101,9 @@ func (s *Settings) NormalizeAndValidate() error {
 	}
 	if s.LogMaxFiles <= 0 {
 		return fmt.Errorf("配置 --log-max-files / LOG_MAX_FILES 无效: 需要正整数")
+	}
+	if s.EmbyCacheSec <= 0 {
+		return fmt.Errorf("配置 --emby-cache-sec / EMBY_CACHE_SEC 无效: 需要正整数")
 	}
 	references, err := ParseReferencePriority(strings.Join(s.ReferencePriority, ","))
 	if err != nil {

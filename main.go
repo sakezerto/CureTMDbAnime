@@ -14,6 +14,7 @@ import (
 	"curetmdbanime/internal/bypass"
 	"curetmdbanime/internal/cli"
 	"curetmdbanime/internal/config"
+	"curetmdbanime/internal/emby"
 	"curetmdbanime/internal/logger"
 )
 
@@ -45,6 +46,9 @@ func main() {
 	defer bypass.Close()
 	if count := bypass.Count(); count > 0 {
 		logger.Info("已加载剧集组跳过记录: count=%d", count)
+	}
+	if emby.Configured() {
+		logger.Info("已启用 Emby 剧集组自动联动: url=%s, cache=%ds", emby.DisplayURL(), config.AppSettings.EmbyCacheSec)
 	}
 
 	// 监听系统退出信号，收到中断时优雅关闭

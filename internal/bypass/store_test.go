@@ -144,3 +144,53 @@ func TestGlobalStoreLifecycle(t *testing.T) {
 		t.Fatalf("global Delete failed: removed=%v err=%v", removed, err)
 	}
 }
+
+func TestStoreUpdateShowNameAndSyncFromEmby(t *testing.T) {
+	store, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 已有自动记录（来源 episode_group）和一条手动记录（来源 manual）
+	if _, _, err := store.Upsert(UpsertInput{TMDBID: 100, EpisodeGroupID: "eg-old", Source: SourceEpisodeGroup}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.Upsert(UpsertInput{TMDBID: 200, ShowName: "手动固定番", Source: SourceManual}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.Upsert(UpsertInput{TMDBID: 300, ShowName: "已取消剧集组番", EpisodeGroupID: "eg-300", Source: SourceEmby}); err != nil {
+		t.Fatal(err)
+	}
+
+	// UpdateShowName 应仅补充已存在记录的名称
+	updated, err := store.UpdateShowName(100, "葬送的芙莉莲")
+	if err != nil || !updated {
+		t.Fatalf("UpdateShowName expected true, got updated=%v err=%v", updated, err)
+	}
+	updated, err = store.UpdateShowName(999, "不存在")
+	if err != nil || updated {
+		t.Fatalf("UpdateShowName for non-existent should be false, got updated=%v err=%v", updated, err)
+	}
+
+	// SyncFromEmby：100 更换为 eg-new，400 新增，300 被移除，200(manual) 必须保留
+	summary, err := store.SyncFromEmby([]UpsertInput{
+		{TMDBID: 100, ShowName: "葬送的芙莉莲", EpisodeGroupID: "eg-new", GroupName: "BD 顺序"},
+		{TMDBID: 400, ShowName: "物语系列", EpisodeGroupID: "eg-400"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Added != 1 || summary.Updated != 1 || summary.Removed != 1 {
+		t.Fatalf("unexpected sync summary: %+v", summary)
+	}
+	if store.IsBypassed(300) {
+		t.Fatal("show 300 should have been removed by Emby sync")
+	}
+	if !store.IsBypassed(200) {
+		t.Fatal("manual show 200 must be preserved by Emby sync")
+	}
+	rec100, ok := store.Get(100)
+	if !ok || rec100.EpisodeGroupID != "eg-new" || rec100.ShowName != "葬送的芙莉莲" || rec100.Source != SourceEmby {
+		t.Fatalf("unexpected rec100 after sync: %+v", rec100)
+	}
+}
