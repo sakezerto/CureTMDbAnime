@@ -131,9 +131,15 @@ func TestEmbyRealTimeAutoBypassAndAutoRestore(t *testing.T) {
 	emby.GetClient().FlushCache()
 	router := SetupRouter()
 
-	// 1. 首次请求 /3/tv/209867（尚未收到过 episode_group 请求，且 CureTMDb 已有虚拟分季缓存）：
-	// 应实时查 Emby 并直接跳过 CureTMDb，消除首次刷新时序窗口。
+	// 1. 首次请求 /cache/mapping/209867（MoviePilot CTMDbA 插件）和 /3/tv/209867：
+	// 尚未收到过 episode_group 请求，且 CureTMDb 已有虚拟分季缓存；
+	// 应实时查 Emby 并直接跳过 CureTMDb，返回空映射并直通 TMDB。
 	seedTestLogicSeries(showID)
+	wMappingFirst := httptest.NewRecorder()
+	router.ServeHTTP(wMappingFirst, httptest.NewRequest(http.MethodGet, "/cache/mapping/209867", nil))
+	if wMappingFirst.Code != http.StatusOK || strings.TrimSpace(wMappingFirst.Body.String()) != "{}" {
+		t.Fatalf("first /cache/mapping/209867 should return empty via Emby sync: code=%d body=%s", wMappingFirst.Code, wMappingFirst.Body.String())
+	}
 	wFirst := httptest.NewRecorder()
 	router.ServeHTTP(wFirst, httptest.NewRequest(http.MethodGet, "/3/tv/209867?api_key=k", nil))
 	if wFirst.Code != http.StatusOK || wFirst.Header().Get("X-Raw-TMDB") != "1" {
@@ -159,7 +165,7 @@ func TestEmbyRealTimeAutoBypassAndAutoRestore(t *testing.T) {
 		t.Fatalf("manual bypass should not be removed by Emby lookup: code=%d headers=%v", wManual.Code, wManual.Header())
 	}
 
-	// 3. 在 Emby 中清空 209867 的剧集组后，再次请求 /3/tv/209867 应自动移除跳过并恢复 CureTMDb！
+	// 3. 在 Emby 中清空 209867 的剧集组后，再次请求 /3/tv/209867 和 /cache/mapping/209867 应自动移除跳过并恢复 CureTMDb！
 	mu.Lock()
 	embyGroupID = ""
 	mu.Unlock()
@@ -171,6 +177,11 @@ func TestEmbyRealTimeAutoBypassAndAutoRestore(t *testing.T) {
 	var restoredShow map[string]any
 	if err := json.Unmarshal(wRestored.Body.Bytes(), &restoredShow); err != nil || int(restoredShow["number_of_seasons"].(float64)) != 2 {
 		t.Fatalf("clearing episode group in Emby should auto-restore CureTMDb: code=%d body=%s", wRestored.Code, wRestored.Body.String())
+	}
+	wMappingRestored := httptest.NewRecorder()
+	router.ServeHTTP(wMappingRestored, httptest.NewRequest(http.MethodGet, "/cache/mapping/209867", nil))
+	if wMappingRestored.Code != http.StatusOK || strings.TrimSpace(wMappingRestored.Body.String()) == "{}" {
+		t.Fatalf("clearing episode group in Emby should restore /cache/mapping/209867: code=%d body=%s", wMappingRestored.Code, wMappingRestored.Body.String())
 	}
 	if bypass.IsBypassed(showID) {
 		t.Fatal("showID should have been auto-removed from bypass store")

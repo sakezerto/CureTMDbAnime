@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	lookupTimeout = 2500 * time.Millisecond
+	lookupTimeout = 1500 * time.Millisecond
 	syncTimeout   = 15 * time.Second
 )
 
