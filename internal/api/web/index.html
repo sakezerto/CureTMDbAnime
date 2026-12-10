@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CureTMDbAnime 控制台</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #182235;
+      --border: #263248;
+      --text: #e5edf8;
+      --muted: #93a4bf;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --success: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: radial-gradient(circle at top right, #162442 0%, var(--bg) 52%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px 18px 48px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 18px;
+      color: #fff;
+      box-shadow: 0 6px 20px rgba(56, 189, 248, 0.28);
+    }
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+    .subtitle {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { border-color: var(--accent); color: #fff; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #061322;
+      font-weight: 600;
+    }
+    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #04101c; }
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.12);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+    }
+    .btn-danger:hover { background: rgba(239, 68, 68, 0.24); border-color: var(--danger); color: #fff; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 6px; }
+    .grid-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: rgba(17, 24, 39, 0.88);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      backdrop-filter: blur(8px);
+    }
+    .card-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .card-value {
+      font-size: 22px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-meta {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      word-break: break-all;
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+      background: var(--muted);
+    }
+    .dot.ok { background: var(--success); box-shadow: 0 0 10px rgba(34, 197, 94, 0.65); }
+    .dot.warn { background: var(--warn); }
+    .dot.err { background: var(--danger); }
+    .auth-banner {
+      display: none;
+      margin-bottom: 18px;
+      padding: 14px 16px;
+      border-radius: var(--radius);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      background: rgba(245, 158, 11, 0.1);
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .auth-banner.visible { display: flex; }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .tab-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: rgba(56, 189, 248, 0.4);
+      color: var(--accent);
+    }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    input[type="text"], input[type="password"], select {
+      background: #0d1526;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      outline: none;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+    .grow { flex: 1; min-width: 210px; }
+    .section-box {
+      background: rgba(17, 24, 39, 0.88);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .section-title {
+      font-size: 15px;
+      font-weight: 600;
+      margin: 0 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+    .badge.emby { background: rgba(34, 197, 94, 0.12); border-color: rgba(34, 197, 94, 0.4); color: #86efac; }
+    .badge.eg { background: rgba(56, 189, 248, 0.12); border-color: rgba(56, 189, 248, 0.4); color: #7dd3fc; }
+    .badge.manual { background: rgba(168, 85, 247, 0.14); border-color: rgba(168, 85, 247, 0.4); color: #d8b4fe; }
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      text-align: left;
+      padding: 11px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+    .mono { font-family: var(--mono); font-size: 12px; color: #cbd5e1; }
+    .show-name { font-weight: 600; color: #fff; font-size: 14px; }
+    .empty-state {
+      text-align: center;
+      padding: 36px 16px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .search-results {
+      margin-top: 10px;
+      display: grid;
+      gap: 8px;
+    }
+    .search-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #0d1526;
+      flex-wrap: wrap;
+    }
+    .upstream-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+    .upstream-card {
+      background: #0d1526;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .log-box {
+      background: #070b14;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      height: 400px;
+      overflow-y: auto;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .log-line { margin-bottom: 3px; }
+    .lvl-info { color: #38bdf8; }
+    .lvl-warn { color: #fbbf24; }
+    .lvl-error, .lvl-fatal { color: #f87171; }
+    .lvl-debug { color: #94a3b8; }
+    .toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      background: #1e293b;
+      border: 1px solid var(--accent);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      transform: translateY(10px);
+      transition: all 0.2s ease;
+      pointer-events: none;
+      z-index: 99;
+      max-width: 360px;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.err { border-color: var(--danger); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="logo">CT</div>
+        <div>
+          <h1>CureTMDbAnime 控制台</h1>
+          <div class="subtitle" id="versionMeta">TMDB 番剧分季代理 & 剧集组自动跳过</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="btn" id="btnToken">管理令牌</button>
+        <button class="btn" id="btnRefreshAll">刷新状态</button>
+      </div>
+    </header>
+
+    <div class="auth-banner" id="authBanner">
+      <div><strong>需要管理令牌</strong>：当前服务已开启 <code>MANAGEMENT_TOKEN</code> 鉴权，请输入后保存至本地浏览器。</div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <input type="password" id="tokenInput" placeholder="输入 MANAGEMENT_TOKEN" />
+        <button class="btn btn-primary btn-sm" id="btnSaveToken">确认</button>
+      </div>
+    </div>
+
+    <div class="grid-cards">
+      <div class="card">
+        <div class="card-label"><span>服务状态</span><span id="uptimeText">-</span></div>
+        <div class="card-value"><span class="dot" id="healthDot"></span><span id="healthText">检测中...</span></div>
+        <div class="card-meta" id="authMeta">-</div>
+      </div>
+      <div class="card">
+        <div class="card-label"><span>剧集组跳过</span><span id="bypassStateBadge" class="badge">-</span></div>
+        <div class="card-value"><span id="bypassCount">0</span><span style="font-size:13px;font-weight:400;color:var(--muted)">部剧集</span></div>
+        <div class="card-meta">命中后直通官方 TMDB，不再走 CureTMDb 分季</div>
+      </div>
+      <div class="card">
+        <div class="card-label"><span>Emby 自动联动</span><span id="embyBadge" class="badge">未配置</span></div>
+        <div class="card-value" style="font-size:15px;" id="embyStatusText">仅剧集组拦截模式</div>
+        <div class="card-meta" id="embyUrlText">配置 EMBY_URL 与 EMBY_API_KEY 可开启全自动同步</div>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="bypass">剧集组跳过管理</button>
+      <button class="tab-btn" data-tab="system">上游检测 & 实时日志</button>
+    </div>
+
+    <!-- Tab 1: Episode Group Bypass -->
+    <section class="panel active" id="panel-bypass">
+      <div class="section-box" id="embyBox" style="display:none;">
+        <div class="section-title">
+          <span>Emby 智能联动（免记 TMDB ID）</span>
+          <button class="btn btn-primary btn-sm" id="btnEmbySync">从 Emby 一键同步剧集组</button>
+        </div>
+        <div class="toolbar" style="margin-bottom:0;">
+          <input type="text" class="grow" id="embySearchInput" placeholder="输入 Emby 中的中文剧名搜索（如：芙莉莲、物语），直接点选加入跳过..." />
+          <button class="btn" id="btnEmbySearch">搜索 Emby</button>
+        </div>
+        <div class="hint">配置 Emby 联动后，你在 Emby 中新增、更换或清空剧集组 ID 时，点击刷新元数据会自动实时同步跳过状态。</div>
+        <div class="search-results" id="embySearchResults"></div>
+      </div>
+
+      <div class="section-box">
+        <div class="section-title">
+          <span>手动添加跳过（支持直接粘贴 TMDB 链接）</span>
+        </div>
+        <div class="toolbar" style="margin-bottom:0;">
+          <input type="text" class="grow" id="manualInput" placeholder="粘贴 TMDB 剧集/剧集组链接（如 https://www.themoviedb.org/tv/209867...）或数字 TMDB ID" />
+          <input type="text" id="manualName" placeholder="剧名备注（可选）" style="width:180px;" />
+          <input type="text" id="manualGroup" placeholder="剧集组 ID（可选，自动识别）" style="width:210px;" />
+          <button class="btn btn-primary" id="btnManualAdd">添加跳过</button>
+        </div>
+        <div class="hint">自动从粘贴链接中提取 TMDB ID 与剧集组 ID；通过 Emby 刮削触发剧集组时也会自动加入并补全中文剧名。</div>
+      </div>
+
+      <div class="section-box">
+        <div class="section-title">
+          <span>当前跳过 CureTMDb 的剧集列表</span>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text" id="filterInput" placeholder="按剧名 / TMDB ID / 剧集组筛选..." style="width:240px;" />
+            <button class="btn btn-sm" id="btnReloadList">刷新列表</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>剧集名称</th>
+                <th>TMDB ID</th>
+                <th>剧集组</th>
+                <th>来源</th>
+                <th>更新时间</th>
+                <th style="text-align:right;">操作</th>
+              </tr>
+            </thead>
+            <tbody id="bypassTableBody">
+              <tr><td colspan="6" class="empty-state">加载中...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 2: Upstreams & Logs -->
+    <section class="panel" id="panel-system">
+      <div class="section-box">
+        <div class="section-title">
+          <span>上游连通性检测</span>
+          <button class="btn btn-primary btn-sm" id="btnProbeUpstreams">检测上游</button>
+        </div>
+        <div class="upstream-grid" id="upstreamGrid">
+          <div class="empty-state" style="grid-column:1/-1;padding:18px;">点击右上角「检测上游」测试 TMDB / TVDB / Bangumi 连通状态。</div>
+        </div>
+      </div>
+
+      <div class="section-box">
+        <div class="section-title">
+          <span>运行日志</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <select id="logLevel">
+              <option value="">全部级别</option>
+              <option value="info">INFO</option>
+              <option value="warn">WARN</option>
+              <option value="error">ERROR</option>
+              <option value="debug">DEBUG</option>
+            </select>
+            <input type="text" id="logKeyword" placeholder="关键词筛选..." style="width:170px;" />
+            <button class="btn btn-sm" id="btnLoadLogs">查询</button>
+            <button class="btn btn-sm btn-primary" id="btnToggleStream">开启实时流</button>
+          </div>
+        </div>
+        <div class="log-box" id="logBox">切换到本标签页后自动加载最近日志...</div>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const TOKEN_KEY = 'curetmdb_mgmt_token';
+    let allRecords = [];
+    let authRequired = false;
+    let streamController = null;
+    let logsLoaded = false;
+
+    const $ = (id) => document.getElementById(id);
+
+    function getToken() {
+      return localStorage.getItem(TOKEN_KEY) || '';
+    }
+
+    function setToken(val) {
+      if (val) localStorage.setItem(TOKEN_KEY, val.trim());
+      else localStorage.removeItem(TOKEN_KEY);
+    }
+
+    function authHeaders(extra = {}) {
+      const headers = { ...extra };
+      const token = getToken();
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+      return headers;
+    }
+
+    function showToast(msg, isErr = false) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.className = 'toast show' + (isErr ? ' err' : '');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => { el.className = 'toast'; }, 3200);
+    }
+
+    async function apiFetch(path, options = {}) {
+      const resp = await fetch(path, {
+        ...options,
+        headers: authHeaders(options.headers || {}),
+      });
+      if (resp.status === 401) {
+        $('authBanner').classList.add('visible');
+        throw new Error('需要有效的 MANAGEMENT_TOKEN');
+      }
+      const text = await resp.text();
+      let data = {};
+      try { data = text ? JSON.parse(text) : {}; } catch (_) {}
+      if (!resp.ok) {
+        throw new Error(data.message || `HTTP ${resp.status}`);
+      }
+      return data;
+    }
+
+    function formatUptime(sec) {
+      if (!Number.isFinite(sec) || sec < 0) return '-';
+      const d = Math.floor(sec / 86400);
+      const h = Math.floor((sec % 86400) / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      if (d > 0) return `${d}天 ${h}时`;
+      if (h > 0) return `${h}时 ${m}分`;
+      return `${m}分 ${sec % 60}秒`;
+    }
+
+    function formatTime(iso) {
+      if (!iso) return '-';
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return iso;
+      return d.toLocaleString('zh-CN', { hour12: false });
+    }
+
+    function sourceBadge(src) {
+      if (src === 'emby') return '<span class="badge emby">Emby 联动</span>';
+      if (src === 'manual') return '<span class="badge manual">手动添加</span>';
+      return '<span class="badge eg">剧集组拦截</span>';
+    }
+
+    function escapeHTML(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    async function loadHealth() {
+      const data = await fetch('/management/health').then(r => r.json());
+      authRequired = Boolean(data.management_auth_required);
+      $('versionMeta').textContent = `版本 ${data.version || 'dev'} · TMDB 番剧分季代理 & 剧集组自动跳过`;
+      $('uptimeText').textContent = '已运行 ' + formatUptime(data.uptime_seconds);
+      $('healthDot').className = 'dot ' + (data.status === 'healthy' ? 'ok' : 'err');
+      $('healthText').textContent = data.status === 'healthy' ? '运行正常' : (data.status || '异常');
+      $('authMeta').textContent = authRequired
+        ? (getToken() ? '已开启管理令牌鉴权（本地已保存）' : '已开启管理令牌鉴权（请先输入令牌）')
+        : '未开启管理令牌（局域网免鉴权模式）';
+
+      if (authRequired && !getToken()) {
+        $('authBanner').classList.add('visible');
+      } else {
+        $('authBanner').classList.remove('visible');
+      }
+
+      const eg = data.episode_group_bypass || {};
+      $('bypassCount').textContent = eg.count ?? 0;
+      const bBadge = $('bypassStateBadge');
+      bBadge.textContent = eg.enabled ? '已开启' : '已关闭';
+      bBadge.className = 'badge ' + (eg.enabled ? 'emby' : '');
+
+      const embyInfo = data.emby || {};
+      const eBadge = $('embyBadge');
+      if (embyInfo.configured) {
+        eBadge.textContent = '已启用';
+        eBadge.className = 'badge emby';
+        $('embyStatusText').textContent = '实时同步 + 一键扫描可用';
+        $('embyUrlText').textContent = embyInfo.url || '已配置';
+        $('embyBox').style.display = 'block';
+      } else {
+        eBadge.textContent = '未配置';
+        eBadge.className = 'badge';
+        $('embyStatusText').textContent = '剧集组自动拦截模式';
+        $('embyUrlText').textContent = '配置 EMBY_URL 和 EMBY_API_KEY 可开启全自动联动';
+        $('embyBox').style.display = 'none';
+      }
+    }
+
+    async function loadBypassList() {
+      try {
+        const data = await apiFetch('/management/episode-groups');
+        allRecords = data.items || [];
+        $('bypassCount').textContent = allRecords.length;
+        renderBypassTable();
+      } catch (err) {
+        $('bypassTableBody').innerHTML = `<tr><td colspan="6" class="empty-state">${escapeHTML(err.message)}</td></tr>`;
+      }
+    }
+
+    function renderBypassTable() {
+      const kw = ($('filterInput').value || '').trim().toLowerCase();
+      const filtered = allRecords.filter(r => {
+        if (!kw) return true;
+        return String(r.tmdb_id).includes(kw) ||
+          (r.show_name || '').toLowerCase().includes(kw) ||
+          (r.group_name || '').toLowerCase().includes(kw) ||
+          (r.episode_group_id || '').toLowerCase().includes(kw);
+      });
+      const tbody = $('bypassTableBody');
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="empty-state">${allRecords.length === 0 ? '暂无跳过记录。Emby 使用剧集组刮削后会自动记录，或点上方「从 Emby 一键同步」。' : '没有匹配筛选条件的剧集。'}</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = filtered.map(r => {
+        const displayName = r.show_name ? escapeHTML(r.show_name) : `<span style="color:var(--muted)">剧集 #${r.tmdb_id}</span>`;
+        const groupDesc = [
+          r.group_name ? `<div>${escapeHTML(r.group_name)}</div>` : '',
+          r.episode_group_id ? `<div class="mono">${escapeHTML(r.episode_group_id)}</div>` : '',
+        ].join('') || '<span style="color:var(--muted)">-</span>';
+        return `
+          <tr>
+            <td>
+              <div class="show-name">${displayName}</div>
+            </td>
+            <td>
+              <a class="mono" href="https://www.themoviedb.org/tv/${r.tmdb_id}" target="_blank" rel="noopener noreferrer">${r.tmdb_id} ↗</a>
+            </td>
+            <td>${groupDesc}</td>
+            <td>${sourceBadge(r.source)}</td>
+            <td style="white-space:nowrap;color:var(--muted);font-size:12px;">${escapeHTML(formatTime(r.updated_at || r.recorded_at))}</td>
+            <td style="text-align:right;white-space:nowrap;">
+              <button class="btn btn-danger btn-sm" data-action="remove-bypass" data-tmdb-id="${r.tmdb_id}" data-label="${escapeHTML(r.show_name || ('#' + r.tmdb_id))}">恢复 CureTMDb</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    $('bypassTableBody').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-action="remove-bypass"]');
+      if (!btn) return;
+      const tmdbID = parseInt(btn.dataset.tmdbId, 10);
+      const label = btn.dataset.label || ('#' + tmdbID);
+      if (!confirm(`确定移除「${label}」(TMDB ${tmdbID}) 的跳过记录，恢复由 CureTMDb 分季吗？`)) return;
+      try {
+        await apiFetch(`/management/episode-groups/${tmdbID}`, { method: 'DELETE' });
+        showToast(`已恢复「${label}」由 CureTMDb 接管`);
+        await loadBypassList();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    function parseTMDBInput(raw) {
+      const text = (raw || '').trim();
+      let tmdbID = 0;
+      let groupID = '';
+      if (/^\d+$/.test(text)) {
+        tmdbID = parseInt(text, 10);
+      } else {
+        const tvMatch = text.match(/\/tv\/(\d+)/i);
+        if (tvMatch) tmdbID = parseInt(tvMatch[1], 10);
+        const egMatch = text.match(/\/episode_group\/([0-9a-fA-F]+)/i);
+        if (egMatch) groupID = egMatch[1];
+      }
+      return { tmdbID, groupID };
+    }
+
+    async function manualAdd(tmdbID, showName, episodeGroupID, groupName) {
+      await apiFetch(`/management/episode-groups/${tmdbID}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          show_name: showName || '',
+          episode_group_id: episodeGroupID || '',
+          group_name: groupName || '',
+        }),
+      });
+      await loadBypassList();
+    }
+
+    $('manualInput').addEventListener('input', () => {
+      const parsed = parseTMDBInput($('manualInput').value);
+      if (parsed.groupID && !$('manualGroup').value.trim()) {
+        $('manualGroup').value = parsed.groupID;
+      }
+    });
+
+    $('btnManualAdd').addEventListener('click', async () => {
+      const parsed = parseTMDBInput($('manualInput').value);
+      if (!parsed.tmdbID || parsed.tmdbID <= 0) {
+        showToast('请输入有效的 TMDB 剧集链接或数字 TMDB ID', true);
+        return;
+      }
+      const groupID = ($('manualGroup').value || '').trim() || parsed.groupID;
+      const showName = ($('manualName').value || '').trim();
+      try {
+        await manualAdd(parsed.tmdbID, showName, groupID, '');
+        $('manualInput').value = '';
+        $('manualName').value = '';
+        $('manualGroup').value = '';
+        showToast(`已将 TMDB ${parsed.tmdbID} 加入跳过列表`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    $('btnEmbySync').addEventListener('click', async () => {
+      const btn = $('btnEmbySync');
+      btn.disabled = true;
+      btn.textContent = '同步中...';
+      try {
+        const res = await apiFetch('/management/emby/sync', { method: 'POST' });
+        allRecords = res.items || [];
+        $('bypassCount').textContent = allRecords.length;
+        renderBypassTable();
+        showToast(`同步完成：扫描 ${res.scanned_series} 部，命中 ${res.matched_episode_groups} 部（新增 ${res.added} / 更新 ${res.updated} / 移除 ${res.removed}）`);
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '从 Emby 一键同步剧集组';
+      }
+    });
+
+    async function runEmbySearch() {
+      const q = ($('embySearchInput').value || '').trim();
+      const box = $('embySearchResults');
+      if (!q) { box.innerHTML = ''; return; }
+      box.innerHTML = '<div class="hint">搜索中...</div>';
+      try {
+        const res = await apiFetch('/management/emby/search?q=' + encodeURIComponent(q));
+        const items = res.items || [];
+        if (items.length === 0) {
+          box.innerHTML = '<div class="hint">未在 Emby 中找到带 TMDB ID 的匹配剧集。</div>';
+          return;
+        }
+        box.innerHTML = items.map(item => `
+          <div class="search-item">
+            <div>
+              <span class="show-name">${escapeHTML(item.show_name || ('#' + item.tmdb_id))}</span>
+              <span class="mono" style="margin-left:8px;">TMDB ${item.tmdb_id}</span>
+              ${item.has_episode_group ? `<span class="badge emby" style="margin-left:8px;">Emby 已设剧集组 ${escapeHTML(item.episode_group_id || item.group_name || '')}</span>` : ''}
+            </div>
+            <div>
+              ${item.bypassed
+                ? `<span class="badge eg">已在跳过列表</span>`
+                : `<button class="btn btn-primary btn-sm" data-action="quick-add-emby" data-tmdb-id="${item.tmdb_id}" data-show-name="${escapeHTML(item.show_name || '')}" data-group-id="${escapeHTML(item.episode_group_id || '')}" data-group-name="${escapeHTML(item.group_name || '')}">加入跳过</button>`
+              }
+            </div>
+          </div>
+        `).join('');
+      } catch (err) {
+        box.innerHTML = `<div class="hint" style="color:#fca5a5;">${escapeHTML(err.message)}</div>`;
+      }
+    }
+
+    $('embySearchResults').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-action="quick-add-emby"]');
+      if (!btn) return;
+      const tmdbID = parseInt(btn.dataset.tmdbId, 10);
+      const showName = btn.dataset.showName || '';
+      const groupID = btn.dataset.groupId || '';
+      const groupName = btn.dataset.groupName || '';
+      try {
+        await manualAdd(tmdbID, showName, groupID, groupName);
+        showToast(`已将「${showName || tmdbID}」加入跳过列表`);
+        await runEmbySearch();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    $('btnEmbySearch').addEventListener('click', runEmbySearch);
+    $('embySearchInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') runEmbySearch(); });
+    $('filterInput').addEventListener('input', renderBypassTable);
+    $('btnReloadList').addEventListener('click', loadBypassList);
+
+    $('btnToken').addEventListener('click', () => {
+      $('tokenInput').value = getToken();
+      $('authBanner').classList.toggle('visible');
+    });
+    $('btnSaveToken').addEventListener('click', async () => {
+      setToken($('tokenInput').value);
+      $('authBanner').classList.remove('visible');
+      await refreshAll();
+    });
+    $('btnRefreshAll').addEventListener('click', refreshAll);
+
+    // Tabs
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        $('panel-' + btn.dataset.tab).classList.add('active');
+        if (btn.dataset.tab === 'system' && !logsLoaded) {
+          loadLogs();
+        }
+      });
+    });
+
+    // Upstreams
+    $('btnProbeUpstreams').addEventListener('click', async () => {
+      const btn = $('btnProbeUpstreams');
+      btn.disabled = true;
+      btn.textContent = '检测中...';
+      try {
+        const res = await apiFetch('/management/upstreams');
+        const items = res.items || [];
+        $('upstreamGrid').innerHTML = items.map(it => `
+          <div class="upstream-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <strong>${escapeHTML(it.name.toUpperCase())}</strong>
+              <span class="dot ${it.reachable ? 'ok' : 'err'}"></span>
+            </div>
+            <div class="mono">HTTP ${it.status_code || '-'} · ${it.latency_ms} ms</div>
+            <div class="hint">${escapeHTML(it.message)}</div>
+          </div>
+        `).join('');
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '检测上游';
+      }
+    });
+
+    // Logs & SSE Stream
+    function appendLogEntry(entry) {
+      const box = $('logBox');
+      const div = document.createElement('div');
+      div.className = 'log-line';
+      const lvl = (entry.level || 'info').toLowerCase();
+      div.innerHTML = `<span style="color:#64748b">${escapeHTML(formatTime(entry.timestamp))}</span> <span class="lvl-${escapeHTML(lvl)}">[${escapeHTML(lvl.toUpperCase())}]</span> ${escapeHTML(entry.message)}`;
+      box.appendChild(div);
+      while (box.childNodes.length > 500) box.removeChild(box.firstChild);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function loadLogs() {
+      const params = new URLSearchParams({ limit: '150' });
+      const lvl = $('logLevel').value;
+      const kw = ($('logKeyword').value || '').trim();
+      if (lvl) params.set('level', lvl);
+      if (kw) params.set('keyword', kw);
+      try {
+        const res = await apiFetch('/management/logs?' + params.toString());
+        $('logBox').innerHTML = '';
+        (res.items || []).forEach(appendLogEntry);
+        if ((res.items || []).length === 0) {
+          $('logBox').textContent = '暂无匹配日志。';
+        }
+        logsLoaded = true;
+      } catch (err) {
+        $('logBox').textContent = '加载日志失败: ' + err.message;
+      }
+    }
+
+    function stopStream() {
+      if (streamController) {
+        streamController.abort();
+        streamController = null;
+      }
+      $('btnToggleStream').textContent = '开启实时流';
+    }
+
+    async function startStream() {
+      stopStream();
+      const params = new URLSearchParams();
+      const lvl = $('logLevel').value;
+      const kw = ($('logKeyword').value || '').trim();
+      if (lvl) params.set('level', lvl);
+      if (kw) params.set('keyword', kw);
+
+      streamController = new AbortController();
+      $('btnToggleStream').textContent = '停止实时流';
+      try {
+        const resp = await fetch('/management/logs/stream?' + params.toString(), {
+          headers: authHeaders({ Accept: 'text/event-stream' }),
+          signal: streamController.signal,
+        });
+        if (resp.status === 401) {
+          $('authBanner').classList.add('visible');
+          throw new Error('需要有效的 MANAGEMENT_TOKEN');
+        }
+        if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status}`);
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let eventName = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop();
+          for (const rawLine of lines) {
+            const line = rawLine.trimEnd();
+            if (line.startsWith('event:')) eventName = line.slice(6).trim();
+            else if (line.startsWith('data:')) {
+              const payload = line.slice(5).trim();
+              if (eventName === 'log' && payload) {
+                try { appendLogEntry(JSON.parse(payload)); } catch (_) {}
+              }
+            } else if (line === '') {
+              eventName = '';
+            }
+          }
+        }
+      } catch (err) {
+        if (err.name !== 'AbortError') showToast('日志流已断开: ' + err.message, true);
+      } finally {
+        stopStream();
+      }
+    }
+
+    $('btnLoadLogs').addEventListener('click', loadLogs);
+    $('btnToggleStream').addEventListener('click', () => {
+      if (streamController) stopStream();
+      else startStream();
+    });
+
+    async function refreshAll() {
+      try {
+        await loadHealth();
+        await loadBypassList();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>

@@ -27,6 +27,7 @@ func SetupRouter() *gin.Engine {
 
 	router.Use(proxyMiddleware)
 
+	RegisterWebUIRoutes(router)
 	RegisterManagementRoutes(router)
 
 	// API 路由分组

@@ -15,6 +15,7 @@ import (
 
 	"curetmdbanime/internal/bypass"
 	"curetmdbanime/internal/config"
+	"curetmdbanime/internal/emby"
 	"curetmdbanime/internal/logger"
 	"curetmdbanime/internal/processor"
 	"github.com/gin-gonic/gin"
@@ -37,13 +38,25 @@ func RegisterManagementRoutes(router *gin.Engine) {
 		c.JSON(http.StatusOK, gin.H{
 			"service": "curetmdbanime", "api_version": 1, "status": "healthy",
 			"version": config.Version, "uptime_seconds": int64(time.Since(startedAt).Seconds()),
-			"capabilities":             gin.H{"logs": true, "upstreams": true, "persistent_logs": true, "log_stream": true, "episode_group_bypass": true},
+			"capabilities": gin.H{
+				"logs":                 true,
+				"upstreams":            true,
+				"persistent_logs":      true,
+				"log_stream":           true,
+				"episode_group_bypass": true,
+				"emby_sync":            true,
+				"web_ui":               true,
+			},
 			"management_auth_required": config.AppSettings.ManagementToken != "",
 			"logging":                  logger.Status(),
 			"episode_group_bypass": gin.H{
 				"enabled":   config.AppSettings.EpisodeGroupBypass,
 				"available": bypass.Available(),
 				"count":     bypass.Count(),
+			},
+			"emby": gin.H{
+				"configured": emby.Configured(),
+				"url":        emby.DisplayURL(),
 			},
 		})
 	})
@@ -69,9 +82,10 @@ func RegisterManagementRoutes(router *gin.Engine) {
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{
-			"enabled": config.AppSettings.EpisodeGroupBypass,
-			"count":   len(items),
-			"items":   items,
+			"enabled":         config.AppSettings.EpisodeGroupBypass,
+			"emby_configured": emby.Configured(),
+			"count":           len(items),
+			"items":           items,
 		})
 	})
 	group.GET("/episode-groups/:tmdb_id", func(c *gin.Context) {
@@ -96,6 +110,7 @@ func RegisterManagementRoutes(router *gin.Engine) {
 			return
 		}
 		var req struct {
+			ShowName       string `json:"show_name"`
 			EpisodeGroupID string `json:"episode_group_id"`
 			GroupName      string `json:"group_name"`
 		}
@@ -112,7 +127,13 @@ func RegisterManagementRoutes(router *gin.Engine) {
 				}
 			}
 		}
-		record, _, err := bypass.RecordBypass(tmdbID, req.EpisodeGroupID, req.GroupName)
+		record, _, err := bypass.Upsert(bypass.UpsertInput{
+			TMDBID:         tmdbID,
+			ShowName:       req.ShowName,
+			EpisodeGroupID: req.EpisodeGroupID,
+			GroupName:      req.GroupName,
+			Source:         bypass.SourceManual,
+		})
 		if err != nil {
 			if errors.Is(err, bypass.ErrNotInitialized) {
 				c.JSON(http.StatusServiceUnavailable, gin.H{"message": "episode group bypass store unavailable"})
@@ -122,6 +143,7 @@ func RegisterManagementRoutes(router *gin.Engine) {
 			return
 		}
 		processor.GetSeasonSplitterInstance().InvalidateCache(tmdbID)
+		emby.GetClient().InvalidateCache(tmdbID)
 		c.JSON(http.StatusOK, record)
 	})
 	group.DELETE("/episode-groups/:tmdb_id", func(c *gin.Context) {
@@ -142,8 +164,84 @@ func RegisterManagementRoutes(router *gin.Engine) {
 			c.JSON(http.StatusNotFound, gin.H{"message": "episode group bypass record not found"})
 			return
 		}
+		emby.GetClient().InvalidateCache(tmdbID)
 		logger.Info("已从剧集组跳过列表中移除剧集: TMDB ID=%d", tmdbID)
 		c.JSON(http.StatusOK, gin.H{"removed": true, "tmdb_id": tmdbID})
+	})
+	group.POST("/emby/sync", func(c *gin.Context) {
+		if !emby.Configured() {
+			c.JSON(http.StatusBadRequest, gin.H{"message": "Emby 未配置，请在环境变量中设置 EMBY_URL 和 EMBY_API_KEY"})
+			return
+		}
+		if !bypass.Available() {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"message": "episode group bypass store unavailable"})
+			return
+		}
+		scanned, matched, err := emby.GetClient().ListSeriesWithEpisodeGroups(c.Request.Context())
+		if err != nil {
+			logger.Warn("Emby 剧集组全量同步失败: %v", err)
+			c.JSON(http.StatusBadGateway, gin.H{"message": "请求 Emby API 失败: " + err.Error()})
+			return
+		}
+		inputs := make([]bypass.UpsertInput, 0, len(matched))
+		for _, item := range matched {
+			inputs = append(inputs, bypass.UpsertInput{
+				TMDBID:         item.TMDBID,
+				ShowName:       item.ShowName,
+				EpisodeGroupID: item.EpisodeGroupID,
+				GroupName:      item.GroupName,
+				Source:         bypass.SourceEmby,
+			})
+		}
+		summary, err := bypass.SyncFromEmby(inputs)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"message": "保存 Emby 同步结果失败"})
+			return
+		}
+		splitter := processor.GetSeasonSplitterInstance()
+		for _, id := range summary.AffectedIDs {
+			splitter.InvalidateCache(id)
+		}
+		items, _ := bypass.List()
+		logger.Info("Emby 剧集组全量同步完成: 扫描=%d, 命中=%d, 新增=%d, 更新=%d, 移除=%d",
+			scanned, len(matched), summary.Added, summary.Updated, summary.Removed)
+		c.JSON(http.StatusOK, gin.H{
+			"scanned_series":         scanned,
+			"matched_episode_groups": len(matched),
+			"added":                  summary.Added,
+			"updated":                summary.Updated,
+			"removed":                summary.Removed,
+			"count":                  len(items),
+			"items":                  items,
+		})
+	})
+	group.GET("/emby/search", func(c *gin.Context) {
+		if !emby.Configured() {
+			c.JSON(http.StatusBadRequest, gin.H{"message": "Emby 未配置，请在环境变量中设置 EMBY_URL 和 EMBY_API_KEY"})
+			return
+		}
+		query := strings.TrimSpace(c.Query("q"))
+		if query == "" {
+			c.JSON(http.StatusOK, gin.H{"items": []any{}})
+			return
+		}
+		results, err := emby.GetClient().SearchSeries(c.Request.Context(), query, 20)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": "搜索 Emby 剧集失败: " + err.Error()})
+			return
+		}
+		type searchItem struct {
+			emby.SeriesStatus
+			Bypassed bool `json:"bypassed"`
+		}
+		items := make([]searchItem, 0, len(results))
+		for _, r := range results {
+			items = append(items, searchItem{
+				SeriesStatus: r,
+				Bypassed:     bypass.IsBypassed(r.TMDBID),
+			})
+		}
+		c.JSON(http.StatusOK, gin.H{"items": items})
 	})
 	group.GET("/upstreams", func(c *gin.Context) {
 		select {
