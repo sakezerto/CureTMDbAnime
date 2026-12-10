@@ -36,6 +36,7 @@ func GetSeriesMappings(ginContext *gin.Context) {
 	response := map[string]map[string]model.IntPair{}
 	if resolveBypassForRequest(ginContext.Request.Context(), tmdbID) {
 		logger.Debug("剧集已记录剧集组，跳过映射缓存返回: tmdbID=%d", tmdbID)
+		ginContext.Header(HeaderCureTMDbBypass, "true")
 		ginContext.JSON(http.StatusOK, response)
 		return
 	}

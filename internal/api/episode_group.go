@@ -21,7 +21,10 @@ import (
 	"curetmdbanime/internal/processor"
 )
 
-const episodeGroupPathPrefix = "/3/tv/episode_group/"
+const (
+	episodeGroupPathPrefix = "/3/tv/episode_group/"
+	HeaderCureTMDbBypass   = "X-CureTMDb-Bypass"
+)
 
 type episodeGroupPayload struct {
 	ID     string `json:"id"`
